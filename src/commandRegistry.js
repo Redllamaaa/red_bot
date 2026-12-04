@@ -7,6 +7,7 @@ import thoughts from "./data/thoughts.json" with { type: "json" };
 
 // Text lists come from github.com/LakhindarPal/my-fun-api (MIT, see
 // data/LICENSE-my-fun-api); no network call, so they can't time out.
+
 const FUN_API_TIMEOUT_MS = 8000;
 const MAX_ANIMAL_IMAGE_BYTES = 8 * 1024 * 1024;
 

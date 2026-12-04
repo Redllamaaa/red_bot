@@ -360,7 +360,10 @@ async function startWizardType(interaction, type) {
         .setCustomId(`rw:cmd:${session.id}`)
         .setPlaceholder("Choose a command to run on schedule")
         .addOptions(
-          Object.keys(commandRegistry).map((name) => ({ label: name, value: name })),
+          Object.keys(commandRegistry).map((name) => ({
+            label: name,
+            value: name,
+          })),
         ),
     );
     return interaction.reply({
@@ -514,7 +517,10 @@ export async function handleWizardModalSubmit(interaction) {
     session.data.title = getField("title") || undefined;
   }
 
-  await interaction.reply({ ...buildReviewMessage(session), flags: MessageFlags.Ephemeral });
+  await interaction.reply({
+    ...buildReviewMessage(session),
+    flags: MessageFlags.Ephemeral,
+  });
 }
 
 /** Routes `rw:*` select-menu interactions (command picker, role picker, snooze picker). */

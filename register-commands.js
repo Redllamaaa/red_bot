@@ -3,7 +3,7 @@ import { commandRegistry, commandChoices } from "./src/commandRegistry.js";
 // Human-friendly descriptions for each fun command.
 const FUN_COMMAND_DESCRIPTIONS = {
   funfact: "Get a random fun fact",
-  pizzaidea: "Get a random pizza topping idea",
+  pizzaidea: "Get a random pizza prank-call idea",
   lifetruth: "Get a random life truth",
   fox: "Get a random fox picture",
   cat: "Get a random cat picture",

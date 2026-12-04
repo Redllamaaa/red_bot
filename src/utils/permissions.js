@@ -28,8 +28,10 @@ export const ROLE_PERMISSIONS = {
 };
 
 function hasAnyRole(interaction, roleIds) {
-  const roles = interaction.member?.roles?.cache;
-  return roleIds.some((id) => id && roles?.has(id));
+  // GuildMember has roles.cache; a raw API member has a plain id array.
+  const roles = interaction.member?.roles;
+  const has = (id) => roles?.cache?.has(id) ?? roles?.includes?.(id);
+  return roleIds.some((id) => id && has(id));
 }
 
 function getUserId(interaction) {
@@ -42,8 +44,13 @@ function isUser(interaction, userIds) {
 }
 
 export function isAdmin(interaction) {
-  return Boolean(
-    interaction.member?.permissions?.has(PermissionsBitField.Flags.Administrator),
+  // GuildMember has a PermissionsBitField; a raw API member has a bit string.
+  const p = interaction.member?.permissions;
+  return (
+    p != null &&
+    new PermissionsBitField(BigInt(p.bitfield ?? p)).has(
+      PermissionsBitField.Flags.Administrator,
+    )
   );
 }
 
