@@ -1,6 +1,6 @@
 import { PermissionsBitField } from "discord.js";
 
-const OWNER_ID = "661140312248549376";
+export const OWNER_ID = "661140312248549376";
 
 export const ROLE_PERMISSIONS = {
   MANAGE_REMINDERS: {

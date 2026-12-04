@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { Client, GatewayIntentBits, Partials } from "discord.js";
 import { db } from "./db.js";
-import { isAdmin } from "./utils/permissions.js";
+import { isAdmin, OWNER_ID } from "./utils/permissions.js";
 import {
   sendReminderMessage,
   sendBirthdayMessage,
@@ -107,7 +107,7 @@ const COMMAND_TABLE = {
     title: "Messages Cleared",
     ephemeral: true,
     permission: (interaction) =>
-      isAdmin(interaction) || interaction.user.id === "661140312248549376"
+      isAdmin(interaction) || interaction.user.id === OWNER_ID
         ? null
         : "You need Administrator permission to use this command.",
     run: async (interaction) => {

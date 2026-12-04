@@ -8,7 +8,7 @@ import {
   TextInputBuilder,
   TextInputStyle,
 } from "discord.js";
-import { commandChoices } from "./commandRegistry.js";
+import { commandRegistry } from "./commandRegistry.js";
 import {
   createOnceReminder,
   createRepeatingReminder,
@@ -359,7 +359,7 @@ async function startWizardType(interaction, type) {
         .setCustomId(`rw:cmd:${session.id}`)
         .setPlaceholder("Choose a command to run on schedule")
         .addOptions(
-          commandChoices.map((c) => ({ label: c.name, value: c.value })),
+          Object.keys(commandRegistry).map((name) => ({ label: name, value: name })),
         ),
     );
     return interaction.reply({
