@@ -7,6 +7,7 @@ import {
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
+  MessageFlags,
 } from "discord.js";
 import { commandRegistry } from "./commandRegistry.js";
 import {
@@ -344,7 +345,7 @@ async function startWizardType(interaction, type) {
     if (permissionError) {
       return interaction.reply({
         content: permissionError.error,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   }
@@ -365,7 +366,7 @@ async function startWizardType(interaction, type) {
     return interaction.reply({
       content: "Which command should run on a schedule?",
       components: [row],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
 
@@ -483,7 +484,7 @@ export async function handleWizardModalSubmit(interaction) {
   if (!session) {
     return interaction.reply({
       content: "This wizard session expired, run `/remind menu` again.",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
 
@@ -513,7 +514,7 @@ export async function handleWizardModalSubmit(interaction) {
     session.data.title = getField("title") || undefined;
   }
 
-  await interaction.reply({ ...buildReviewMessage(session), ephemeral: true });
+  await interaction.reply({ ...buildReviewMessage(session), flags: MessageFlags.Ephemeral });
 }
 
 /** Routes `rw:*` select-menu interactions (command picker, role picker, snooze picker). */

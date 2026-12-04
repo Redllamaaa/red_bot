@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { Client, GatewayIntentBits, Partials } from "discord.js";
+import { Client, GatewayIntentBits, MessageFlags, Partials } from "discord.js";
 import { db } from "./db.js";
 import { isAdmin, OWNER_ID } from "./utils/permissions.js";
 import {
@@ -265,13 +265,15 @@ async function dispatchCommand(interaction) {
           description: denied,
           color: COLORS.ERROR,
         }),
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
   }
 
-  await interaction.deferReply({ ephemeral: !!entry.ephemeral });
+  await interaction.deferReply(
+    entry.ephemeral ? { flags: MessageFlags.Ephemeral } : {},
+  );
 
   let result;
   try {
@@ -356,7 +358,7 @@ client.on("interactionCreate", async (interaction) => {
     if (!snoozeMinutes || !/^\d{13}$/.test(sentAt || "")) {
       await interaction.reply({
         content: "Invalid snooze duration.",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -374,14 +376,14 @@ client.on("interactionCreate", async (interaction) => {
       if (!reminder) {
         await interaction.reply({
           content: "That reminder no longer exists.",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
       if (!reminder.enabled) {
         await interaction.reply({
           content: "That reminder is no longer active.",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -389,21 +391,21 @@ client.on("interactionCreate", async (interaction) => {
         await interaction.reply({
           content:
             "That reminder has changed; use the latest reminder message to snooze it.",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
       if (reminder.created_by !== interaction.user.id) {
         await interaction.reply({
           content: "Only the person who created this reminder can snooze it.",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
       if (!reminder.snooze_enabled) {
         await interaction.reply({
           content: "Snoozing is disabled for this reminder.",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -433,7 +435,7 @@ client.on("interactionCreate", async (interaction) => {
         await interaction.reply({
           content:
             "That reminder has changed; use the latest reminder message to snooze it.",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -442,14 +444,14 @@ client.on("interactionCreate", async (interaction) => {
         content: `⏰ Snoozed for ${snoozeMinutes} minutes, until <t:${Math.floor(
           snoozedUntil.getTime() / 1000,
         )}:t>.`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     } catch (err) {
       console.error("Failed to snooze reminder:", err);
       if (!interaction.replied && !interaction.deferred) {
         await interaction.reply({
           content: "Something went wrong while snoozing that reminder.",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
       }
     }
@@ -488,7 +490,7 @@ client.on("interactionCreate", async (interaction) => {
       interaction.commandName === "remind" &&
       interaction.options.getSubcommand() === "menu"
     ) {
-      await interaction.deferReply({ ephemeral: true });
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       try {
         await sendReminderTypeMenu(interaction);
       } catch (err) {
