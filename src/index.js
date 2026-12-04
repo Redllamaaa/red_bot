@@ -13,7 +13,7 @@ import {
   nextWindowStart,
   computeNextEligible,
 } from "./scheduling.js";
-import { commandRegistry } from "./commandRegistry.js";
+import { commandRegistry, runFunCommand } from "./commandRegistry.js";
 import {
   handleRemindOnce,
   handleRemindRepeat,
@@ -22,7 +22,6 @@ import {
   handleRemindCommand,
   handleBirthdayCommand,
   handleTimezoneCommand,
-  handleFunCommand,
   handleLeaveMessageCommand,
 } from "./commands.js";
 import {
@@ -237,7 +236,7 @@ for (const name of Object.keys(commandRegistry)) {
   COMMAND_TABLE[name] = {
     title: FUN_COMMAND_TITLES[name] || name,
     color: COLORS.FUN,
-    run: () => handleFunCommand(name),
+    run: () => runFunCommand(name),
   };
 }
 

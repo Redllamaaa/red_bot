@@ -8,13 +8,7 @@ import {
 } from "./scheduling.js";
 import { EMBED_LIMITS } from "./utils/constants.js";
 import { truncate } from "./utils/utils.js";
-import {
-  hasAnyRole,
-  isUser,
-  isAdmin,
-  checkPermission,
-  ROLE_PERMISSIONS,
-} from "./utils/permissions.js";
+import { checkPermission, isAdmin } from "./utils/permissions.js";
 import {
   resolveUserTimezone,
   isValidTimezone,
@@ -475,13 +469,10 @@ export async function handleRemindDelete(interaction) {
 
   const reminder = results[0];
   const requesterId = interaction.member?.user?.id || interaction.user?.id;
-  const perm = ROLE_PERMISSIONS.MANAGE_REMINDERS;
-  const canManage =
-    reminder.created_by === requesterId ||
-    hasAnyRole(interaction, perm.roles) ||
-    isUser(interaction, perm.users) ||
-    (perm.allowAdmin && isAdmin(interaction));
-  if (!canManage) {
+  if (
+    reminder.created_by !== requesterId &&
+    checkPermission(interaction, "MANAGE_REMINDERS")
+  ) {
     return {
       error: "You can only delete reminders you created.",
     };
@@ -534,10 +525,6 @@ export async function handleTimezoneCommand(interaction) {
   }
 
   return { error: "Unknown timezone command." };
-}
-
-export async function handleFunCommand(commandName) {
-  return runFunCommand(commandName);
 }
 
 function parseBirthdayDate(input) {

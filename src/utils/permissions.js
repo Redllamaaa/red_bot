@@ -1,5 +1,7 @@
 import { PermissionsBitField } from "discord.js";
 
+const OWNER_ID = "661140312248549376";
+
 export const ROLE_PERMISSIONS = {
   MANAGE_REMINDERS: {
     roles: [
@@ -7,7 +9,7 @@ export const ROLE_PERMISSIONS = {
       process.env.REMINDER_REPEAT_ROLE_ID_TOKU,
       process.env.REMINDER_MOD_ID_TOKU,
     ],
-    users: ["661140312248549376"],
+    users: [OWNER_ID],
     allowAdmin: true,
   },
   MANAGE_BIRTHDAYS: {
@@ -15,53 +17,34 @@ export const ROLE_PERMISSIONS = {
       process.env.REMINDER_REPEAT_ROLE_ID,
       process.env.REMINDER_MOD_ID_TOKU,
     ],
-    users: ["661140312248549376"],
+    users: [OWNER_ID],
     allowAdmin: true,
   },
   MANAGE_REACTION_ROLES: {
     roles: [process.env.REMINDER_REPEAT_ROLE_ID_TOKU],
-    users: ["661140312248549376"],
+    users: [OWNER_ID],
     allowAdmin: true,
   },
 };
 
-export function hasRole(interaction, roleId) {
-  if (!roleId) return false;
-  const roles = interaction.member?.roles;
-  if (!roles) return false;
-  if (roles.cache) return roles.cache.has(roleId);
-  if (Array.isArray(roles)) return roles.includes(roleId);
-  return false;
-}
-
-export function hasAnyRole(interaction, roleIds = []) {
-  return roleIds.filter(Boolean).some((roleId) => hasRole(interaction, roleId));
+function hasAnyRole(interaction, roleIds) {
+  const roles = interaction.member?.roles?.cache;
+  return roleIds.some((id) => id && roles?.has(id));
 }
 
 function getUserId(interaction) {
   return interaction.member?.user?.id || interaction.user?.id || null;
 }
 
-export function isUser(interaction, userIds = []) {
+function isUser(interaction, userIds) {
   const userId = getUserId(interaction);
-  if (!userId) return false;
-  return userIds.filter(Boolean).includes(userId);
+  return Boolean(userId) && userIds.includes(userId);
 }
 
 export function isAdmin(interaction) {
-  const permissions = interaction.member?.permissions;
-  if (!permissions) return false;
-
-  if (typeof permissions.has === "function") {
-    return permissions.has(PermissionsBitField.Flags.Administrator);
-  }
-  if (typeof permissions === "string") {
-    return (
-      (BigInt(permissions) & PermissionsBitField.Flags.Administrator) ===
-      PermissionsBitField.Flags.Administrator
-    );
-  }
-  return false;
+  return Boolean(
+    interaction.member?.permissions?.has(PermissionsBitField.Flags.Administrator),
+  );
 }
 
 export function checkPermission(interaction, permissionKey, message) {
