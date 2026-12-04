@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { Client, GatewayIntentBits, MessageFlags, Partials } from "discord.js";
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  Client,
+  GatewayIntentBits,
+  MessageFlags,
+  Partials,
+} from "discord.js";
 import { db } from "./db.js";
 import { isAdmin, OWNER_ID } from "./utils/permissions.js";
 import {
@@ -19,6 +27,8 @@ import {
   handleRemindRepeat,
   handleRemindList,
   handleRemindDelete,
+  handleRemindEdit,
+  reminderIdChoices,
   handleRemindCommand,
   handleBirthdayCommand,
   handleTimezoneCommand,
@@ -138,6 +148,11 @@ const COMMAND_TABLE = {
     run: (interaction) => handleRemindDelete(adaptInteraction(interaction)),
   },
 
+  "remind:edit": {
+    title: "Reminder Updated",
+    run: (interaction) => handleRemindEdit(adaptInteraction(interaction)),
+  },
+
   "birthday:set": {
     title: "Birthday Set",
     run: (interaction) =>
@@ -147,6 +162,11 @@ const COMMAND_TABLE = {
     title: "Birthday Deleted",
     run: (interaction) =>
       handleBirthdayCommand(adaptInteraction(interaction, "delete")),
+  },
+  "birthday:upcoming": {
+    title: "Upcoming Birthdays",
+    run: (interaction) =>
+      handleBirthdayCommand(adaptInteraction(interaction, "upcoming")),
   },
   "birthday:list": {
     title: "Birthdays",
@@ -236,6 +256,7 @@ for (const name of Object.keys(commandRegistry)) {
   COMMAND_TABLE[name] = {
     title: FUN_COMMAND_TITLES[name] || name,
     color: COLORS.FUN,
+    again: true,
     run: () => runFunCommand(name),
   };
 }
@@ -251,8 +272,7 @@ function commandKeyFor(interaction) {
  * didn't match anything in the table (so the caller can decide what to do
  * with it, e.g. the reminder wizard menu).
  */
-async function dispatchCommand(interaction) {
-  const key = commandKeyFor(interaction);
+async function dispatchCommand(interaction, key = commandKeyFor(interaction)) {
   const entry = COMMAND_TABLE[key];
   if (!entry) return false;
 
@@ -288,6 +308,18 @@ async function dispatchCommand(interaction) {
     typeof entry.title === "function" ? entry.title(interaction) : entry.title;
 
   await interaction.editReply({
+    ...(entry.again && !isError
+      ? {
+          components: [
+            new ActionRowBuilder().addComponents(
+              new ButtonBuilder()
+                .setCustomId(`again:${key}`)
+                .setLabel("Another one")
+                .setStyle(ButtonStyle.Secondary),
+            ),
+          ],
+        }
+      : {}),
     ...(result.image ? { files: [result.image] } : {}),
     ...createEmbed({
       title: isError ? "Error" : title,
@@ -337,7 +369,33 @@ function scheduleNextReminderCheck(delayMs) {
 }
 
 client.on("interactionCreate", async (interaction) => {
+  if (interaction.isAutocomplete()) {
+    try {
+      const { name, value } = interaction.options.getFocused(true);
+      if (name === "id") {
+        await interaction.respond(
+          await reminderIdChoices(interaction.guildId, value),
+        );
+      }
+    } catch (err) {
+      console.error("Autocomplete error:", err.message);
+    }
+    return;
+  }
+
   if (interaction.isButton()) {
+    if (interaction.customId.startsWith("again:")) {
+      const key = interaction.customId.slice(6);
+      if (COMMAND_TABLE[key]?.again) {
+        try {
+          await dispatchCommand(interaction, key);
+        } catch (err) {
+          console.error("Another-one button error:", err);
+        }
+      }
+      return;
+    }
+
     if (interaction.customId.startsWith("rw:")) {
       try {
         await handleWizardButton(interaction);

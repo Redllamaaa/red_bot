@@ -177,8 +177,36 @@ function buildCommands() {
             {
               type: 3,
               name: "id",
-              description: "Reminder ID",
+              description: "Reminder to delete",
               required: true,
+              autocomplete: true,
+            },
+          ],
+        },
+
+        {
+          type: 1,
+          name: "edit",
+          description: "Change a reminder's title or message",
+          options: [
+            {
+              type: 3,
+              name: "id",
+              description: "Reminder to edit",
+              required: true,
+              autocomplete: true,
+            },
+            {
+              type: 3,
+              name: "title",
+              description: "New title",
+              required: false,
+            },
+            {
+              type: 3,
+              name: "message",
+              description: "New message",
+              required: false,
             },
           ],
         },
@@ -192,18 +220,13 @@ function buildCommands() {
         {
           type: 1, // SUB_COMMAND
           name: "set",
-          description: "Set a birthday reminder",
+          description:
+            "Set a birthday reminder (yours, or anyone's if you manage birthdays)",
           options: [
-            {
-              type: 6, // USER
-              name: "user",
-              description: "User whose birthday this is",
-              required: true,
-            },
             {
               type: 3, // STRING
               name: "date",
-              description: "Birthday date in DD/MM format",
+              description: "Birthday as DD/MM (18/08) or a month name (18 Aug)",
               required: true,
             },
             {
@@ -212,6 +235,12 @@ function buildCommands() {
               description: "Channel to send the birthday message in",
               required: true,
               channel_types: [0], // GUILD_TEXT
+            },
+            {
+              type: 6, // USER
+              name: "user",
+              description: "Whose birthday this is (defaults to you)",
+              required: false,
             },
             {
               type: 8, // ROLE
@@ -230,8 +259,9 @@ function buildCommands() {
             {
               type: 6, // USER
               name: "user",
-              description: "User whose birthday reminder to delete",
-              required: true,
+              description:
+                "Whose birthday reminder to delete (defaults to you)",
+              required: false,
             },
           ],
         },
@@ -240,6 +270,12 @@ function buildCommands() {
           type: 1, // SUB_COMMAND
           name: "list",
           description: "List birthday reminders",
+        },
+
+        {
+          type: 1, // SUB_COMMAND
+          name: "upcoming",
+          description: "Show the next few birthdays",
         },
       ],
     },

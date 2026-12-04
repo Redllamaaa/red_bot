@@ -422,7 +422,7 @@ export async function handleRemindRepeat(interaction) {
 export async function handleRemindList(interaction) {
   const { results } = await db
     .prepare(
-      `SELECT id, type, title, command_name, interval_minutes, schedule_text, fire_at, active_hours_start, active_hours_end, timezone
+      `SELECT id, created_by, type, title, command_name, interval_minutes, schedule_text, fire_at, active_hours_start, active_hours_end, timezone
      FROM reminders WHERE guild_id = ? AND enabled = 1 ORDER BY rowid DESC LIMIT 20`,
     )
     .bind(interaction.guild_id)
@@ -433,7 +433,8 @@ export async function handleRemindList(interaction) {
 
   const lines = results.map((r) => {
     if (r.type === "once") {
-      return `\`${r.id.slice(0, 8)}\` **${r.title}** — once at ${r.fire_at}`;
+      const ts = Math.floor(Date.parse(r.fire_at) / 1000);
+      return `\`${r.id.slice(0, 8)}\` **${r.title}** — <t:${ts}:F> (<t:${ts}:R>) · by <@${r.created_by}>`;
     }
     const schedule = r.schedule_text || `every ${r.interval_minutes}m`;
     const window =
@@ -441,16 +442,14 @@ export async function handleRemindList(interaction) {
         ? ` (active ${r.active_hours_start}:00-${r.active_hours_end}:00 ${r.timezone})`
         : "";
     const suffix = r.command_name ? ` [runs \`${r.command_name}\`]` : "";
-    return `\`${r.id.slice(0, 8)}\` **${r.title}** — ${schedule}${window}${suffix}`;
+    return `\`${r.id.slice(0, 8)}\` **${r.title}** — ${schedule}${window}${suffix} · by <@${r.created_by}>`;
   });
 
   return { success: lines.join("\n") };
 }
 
-export async function handleRemindDelete(interaction) {
-  const opts = optionMap(interaction);
-  const idPrefix = opts.id;
-
+/** Resolves an ID prefix to a reminder the caller may change: { reminder } or { error }. */
+async function findManageableReminder(interaction, idPrefix, action) {
   const escapedPrefix = String(idPrefix || "").replace(/[\\%_]/g, "\\$&");
 
   const { results } = await db
@@ -468,15 +467,23 @@ export async function handleRemindDelete(interaction) {
     };
 
   const reminder = results[0];
-  const requesterId = getUserId(interaction);
   if (
-    reminder.created_by !== requesterId &&
+    reminder.created_by !== getUserId(interaction) &&
     checkPermission(interaction, "MANAGE_REMINDERS")
   ) {
-    return {
-      error: "You can only delete reminders you created.",
-    };
+    return { error: `You can only ${action} reminders you created.` };
   }
+  return { reminder };
+}
+
+export async function handleRemindDelete(interaction) {
+  const idPrefix = optionMap(interaction).id;
+  const { reminder, error } = await findManageableReminder(
+    interaction,
+    idPrefix,
+    "delete",
+  );
+  if (error) return { error };
 
   await db
     .prepare(`UPDATE reminders SET enabled = 0 WHERE id = ?`)
@@ -484,6 +491,49 @@ export async function handleRemindDelete(interaction) {
     .run();
 
   return { success: `Reminder \`${idPrefix}\` deleted.` };
+}
+
+export async function handleRemindEdit(interaction) {
+  const { id, title, message } = optionMap(interaction);
+  if (!title && !message) {
+    return { error: "Give a new `title` and/or `message`." };
+  }
+  const { reminder, error } = await findManageableReminder(
+    interaction,
+    id,
+    "edit",
+  );
+  if (error) return { error };
+
+  await db
+    .prepare(
+      `UPDATE reminders SET title = COALESCE(?, title), message = COALESCE(?, message) WHERE id = ?`,
+    )
+    .bind(
+      title ? truncate(title, EMBED_LIMITS.TITLE) : null,
+      message ? truncate(message, EMBED_LIMITS.DESCRIPTION) : null,
+      reminder.id,
+    )
+    .run();
+
+  return { success: `Reminder \`${id}\` updated.` };
+}
+
+/** Autocomplete choices for the reminder `id` option: matches ID prefix or title. */
+export async function reminderIdChoices(guildId, typed) {
+  const like = `%${String(typed || "").replace(/[\\%_]/g, "\\$&")}%`;
+  const { results } = await db
+    .prepare(
+      `SELECT id, title FROM reminders
+       WHERE guild_id = ? AND enabled = 1 AND (id LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')
+       ORDER BY rowid DESC LIMIT 25`,
+    )
+    .bind(guildId, like, like)
+    .all();
+  return results.map((r) => ({
+    name: truncate(`${r.title} (${r.id.slice(0, 8)})`, 100),
+    value: r.id,
+  }));
 }
 
 export async function handleTimezoneCommand(interaction) {
@@ -527,34 +577,45 @@ export async function handleTimezoneCommand(interaction) {
   return { error: "Unknown timezone command." };
 }
 
-function parseBirthdayDate(input) {
-  if (!input || typeof input !== "string") {
+const MONTH_NAMES = [
+  "jan",
+  "feb",
+  "mar",
+  "apr",
+  "may",
+  "jun",
+  "jul",
+  "aug",
+  "sep",
+  "oct",
+  "nov",
+  "dec",
+];
+
+/** Accepts `18/08`, `18-08`, `18 Aug`, `Aug 18` (day first for numbers). */
+export function parseBirthdayDate(input) {
+  if (!input || typeof input !== "string") return null;
+  const str = input.trim().toLowerCase();
+
+  let day, month;
+  let m = /^(\d{1,2})[/-](\d{1,2})$/.exec(str);
+  if (m) {
+    day = Number(m[1]);
+    month = Number(m[2]);
+  } else if ((m = /^(\d{1,2})\s+([a-z]{3,9})$/.exec(str))) {
+    day = Number(m[1]);
+    month = MONTH_NAMES.indexOf(m[2].slice(0, 3)) + 1;
+  } else if ((m = /^([a-z]{3,9})\s+(\d{1,2})$/.exec(str))) {
+    day = Number(m[2]);
+    month = MONTH_NAMES.indexOf(m[1].slice(0, 3)) + 1;
+  } else {
     return null;
   }
 
-  const match = /^(\d{1,2})[/-](\d{1,2})$/.exec(input.trim());
-
-  if (!match) {
-    return null;
-  }
-
-  const day = Number(match[1]);
-  const month = Number(match[2]);
-
-  if (month < 1 || month > 12) {
-    return null;
-  }
-
+  if (month < 1 || month > 12) return null;
   const daysInMonth = new Date(Date.UTC(2000, month, 0)).getUTCDate();
-
-  if (day < 1 || day > daysInMonth) {
-    return null;
-  }
-
-  return {
-    month,
-    day,
-  };
+  if (day < 1 || day > daysInMonth) return null;
+  return { month, day };
 }
 
 function formatBirthdayDate(month, day) {
@@ -565,26 +626,32 @@ function formatBirthdayDate(month, day) {
   }).format(new Date(Date.UTC(2000, month - 1, day)));
 }
 
-export async function handleBirthdaySet(interaction) {
-  const permissionError = checkPermission(
+/** Anyone may manage their own birthday; managing someone else's needs MANAGE_BIRTHDAYS. */
+function birthdayPermissionError(interaction, targetUserId) {
+  if (targetUserId === getUserId(interaction)) return null;
+  return checkPermission(
     interaction,
     "MANAGE_BIRTHDAYS",
-    "You don't have permission to manage birthday reminders.",
+    "You can only manage your own birthday unless you're a birthday manager.",
   );
+}
 
+export async function handleBirthdaySet(interaction) {
+  const opts = optionMap(interaction);
+  const userId = opts.user || getUserId(interaction);
+  const permissionError = birthdayPermissionError(interaction, userId);
   if (permissionError) return permissionError;
 
-  const opts = optionMap(interaction);
   const date = parseBirthdayDate(opts.date);
 
   if (!date) {
     return {
-      error: "Invalid birthday date. Use `DD/MM`, for example `18/08`.",
+      error:
+        "Invalid birthday date. Use `DD/MM` (e.g. `18/08`) or a month name (e.g. `18 Aug`).",
     };
   }
 
   const guildId = interaction.guild_id;
-  const userId = opts.user || interaction.user?.id;
   const channelId = opts.channel || interaction.channel_id;
   const roleId = opts.role || null;
 
@@ -656,28 +723,16 @@ export async function handleBirthdaySet(interaction) {
 }
 
 export async function handleBirthdayDelete(interaction) {
-  const permissionError = checkPermission(
-    interaction,
-    "MANAGE_BIRTHDAYS",
-    "You don't have permission to manage birthday reminders.",
-  );
-
+  const opts = optionMap(interaction);
+  const userId = opts.user || getUserId(interaction);
+  const permissionError = birthdayPermissionError(interaction, userId);
   if (permissionError) return permissionError;
 
-  const opts = optionMap(interaction);
-
   const guildId = interaction.guild_id;
-  const userId = opts.user;
 
   if (!guildId) {
     return {
       error: "This command can only be used inside a server.",
-    };
-  }
-
-  if (!userId) {
-    return {
-      error: "A user is required.",
     };
   }
 
@@ -738,6 +793,39 @@ export async function handleBirthdayList(interaction) {
   };
 }
 
+export async function handleBirthdayUpcoming(interaction) {
+  const { results } = await db
+    .prepare(
+      `SELECT user_id, month, day FROM birthdays WHERE guild_id = ? AND enabled = 1`,
+    )
+    .bind(interaction.guild_id)
+    .all();
+  if (!results.length) return { success: "No birthdays configured." };
+
+  const today = new Date();
+  const start = Date.UTC(
+    today.getUTCFullYear(),
+    today.getUTCMonth(),
+    today.getUTCDate(),
+  );
+  const next = (b) => {
+    let t = Date.UTC(today.getUTCFullYear(), b.month - 1, b.day);
+    if (t < start) t = Date.UTC(today.getUTCFullYear() + 1, b.month - 1, b.day);
+    return t;
+  };
+  const lines = results
+    .map((b) => ({ b, t: next(b) }))
+    .sort((x, y) => x.t - y.t)
+    .slice(0, 5)
+    .map(({ b, t }) => {
+      const days = Math.round((t - start) / 86400000);
+      const when =
+        days === 0 ? "today 🎉" : days === 1 ? "tomorrow" : `in ${days} days`;
+      return `🎂 **${formatBirthdayDate(b.month, b.day)}** — <@${b.user_id}> (${when})`;
+    });
+  return { success: lines.join("\n") };
+}
+
 export async function handleBirthdayCommand(interaction) {
   const subcommand = interaction.data?.subcommand;
 
@@ -750,6 +838,9 @@ export async function handleBirthdayCommand(interaction) {
 
     case "list":
       return handleBirthdayList(interaction);
+
+    case "upcoming":
+      return handleBirthdayUpcoming(interaction);
 
     default:
       return {
