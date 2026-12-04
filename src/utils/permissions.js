@@ -34,7 +34,7 @@ function hasAnyRole(interaction, roleIds) {
   return roleIds.some((id) => id && has(id));
 }
 
-function getUserId(interaction) {
+export function getUserId(interaction) {
   return interaction.member?.user?.id || interaction.user?.id || null;
 }
 

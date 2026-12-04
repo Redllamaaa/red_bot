@@ -15,7 +15,7 @@ import {
   createRepeatingReminder,
   createCommandReminder,
 } from "./commands.js";
-import { checkPermission } from "./utils/permissions.js";
+import { checkPermission, getUserId } from "./utils/permissions.js";
 import { COLORS } from "./utils/constants.js";
 import { resolveUserTimezone } from "./utils/timezone.js";
 
@@ -37,13 +37,15 @@ const SESSION_TTL_MS = 10 * 60 * 1000;
 const sessions = new Map();
 
 function createSession(type, interaction) {
+  // Sweep abandoned sessions so they don't accumulate.
+  for (const [sid] of sessions) getSession(sid);
   const id = crypto.randomUUID().slice(0, 8);
   const session = {
     id,
     type,
     guildId: interaction.guildId,
     channelId: interaction.channelId,
-    userId: interaction.member?.user?.id || interaction.user?.id,
+    userId: getUserId(interaction),
     locale: interaction.locale,
     data: {},
     createdAt: Date.now(),
@@ -61,18 +63,6 @@ function getSession(id) {
   }
   return session;
 }
-
-// Periodic sweep so abandoned sessions don't accumulate forever.
-const cleanupTimer = setInterval(
-  () => {
-    const now = Date.now();
-    for (const [id, session] of sessions) {
-      if (now - session.createdAt > SESSION_TTL_MS) sessions.delete(id);
-    }
-  },
-  5 * 60 * 1000,
-);
-cleanupTimer.unref?.();
 
 function expiredMessage() {
   return {

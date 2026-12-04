@@ -1,5 +1,5 @@
 import { db } from "./db.js";
-import { checkPermission } from "./utils/permissions.js";
+import { checkPermission, getUserId } from "./utils/permissions.js";
 import { COLORS, EMBED_LIMITS } from "./utils/constants.js";
 import { truncate } from "./utils/utils.js";
 
@@ -37,14 +37,12 @@ function emojiKeyFromReaction(reaction) {
 function findCachedReaction(message, emojiKey) {
   return (
     message.reactions.cache.get(emojiKey) ||
-    message.reactions.cache.find(
-      (r) => (r.emoji.id || r.emoji.name) === emojiKey,
-    )
+    message.reactions.cache.find((r) => emojiKeyFromReaction(r) === emojiKey)
   );
 }
 
 async function captureEmojiReaction(interaction, message) {
-  const adminId = interaction.member?.user?.id || interaction.user?.id;
+  const adminId = getUserId(interaction);
 
   await interaction.editReply({
     embeds: [
@@ -231,7 +229,7 @@ export async function handleReactionRolePost(interaction) {
       message.id,
       targetChannel.id,
       interaction.guildId,
-      interaction.member?.user?.id || interaction.user?.id,
+      getUserId(interaction),
       new Date().toISOString(),
       title,
       description,

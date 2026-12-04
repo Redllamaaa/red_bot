@@ -8,7 +8,7 @@ import {
 } from "./scheduling.js";
 import { EMBED_LIMITS } from "./utils/constants.js";
 import { truncate } from "./utils/utils.js";
-import { checkPermission, isAdmin } from "./utils/permissions.js";
+import { checkPermission, getUserId, isAdmin } from "./utils/permissions.js";
 import {
   resolveUserTimezone,
   isValidTimezone,
@@ -344,7 +344,7 @@ export async function handleRemindCommand(interaction) {
   if (permissionError) return permissionError;
 
   const opts = optionMap(interaction);
-  const userId = interaction.member?.user?.id || interaction.user?.id;
+  const userId = getUserId(interaction);
   const { timezone, isExplicit } = await resolveUserTimezone(
     userId,
     interaction.locale,
@@ -367,7 +367,7 @@ export async function handleRemindCommand(interaction) {
 
 export async function handleRemindOnce(interaction) {
   const opts = optionMap(interaction);
-  const userId = interaction.member?.user?.id || interaction.user?.id;
+  const userId = getUserId(interaction);
   const { timezone, isExplicit } = await resolveUserTimezone(
     userId,
     interaction.locale,
@@ -397,7 +397,7 @@ export async function handleRemindRepeat(interaction) {
   if (permissionError) return permissionError;
 
   const opts = optionMap(interaction);
-  const userId = interaction.member?.user?.id || interaction.user?.id;
+  const userId = getUserId(interaction);
   const { timezone, isExplicit } = await resolveUserTimezone(
     userId,
     interaction.locale,
@@ -468,7 +468,7 @@ export async function handleRemindDelete(interaction) {
     };
 
   const reminder = results[0];
-  const requesterId = interaction.member?.user?.id || interaction.user?.id;
+  const requesterId = getUserId(interaction);
   if (
     reminder.created_by !== requesterId &&
     checkPermission(interaction, "MANAGE_REMINDERS")
@@ -488,7 +488,7 @@ export async function handleRemindDelete(interaction) {
 
 export async function handleTimezoneCommand(interaction) {
   const subcommand = interaction.data?.subcommand;
-  const userId = interaction.member?.user?.id || interaction.user?.id;
+  const userId = getUserId(interaction);
 
   if (subcommand === "set") {
     const opts = optionMap(interaction);

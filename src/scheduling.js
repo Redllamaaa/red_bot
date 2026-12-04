@@ -1,49 +1,38 @@
-/**
- * Returns the local hour (0-23) for a given UTC instant in the given IANA
- * timezone, using the built-in Intl API (no extra deps needed).
- */
-
-const formatterCache = new Map();
-function getFormatter(timezone) {
-  const tz = timezone || "UTC";
-  let fmt = formatterCache.get(tz);
-  if (!fmt) {
-    fmt = new Intl.DateTimeFormat("en-US", {
-      timeZone: tz,
-      hour: "numeric",
-      hour12: false,
-    });
-    formatterCache.set(tz, fmt);
-  }
-  return fmt;
+const fmtCache = new Map();
+/** Cached en-US Intl.DateTimeFormat per timezone + option set. */
+function fmt(timeZone, opts) {
+  const tz = timeZone || "UTC";
+  const key = tz + JSON.stringify(opts);
+  let f = fmtCache.get(key);
+  if (!f)
+    fmtCache.set(
+      key,
+      (f = new Intl.DateTimeFormat("en-US", { timeZone: tz, ...opts })),
+    );
+  return f;
 }
 
+/** Local hour (0-23) for a UTC instant in the given IANA timezone. */
 function localHour(date, timezone) {
-  const parts = getFormatter(timezone).formatToParts(date);
-  const hourPart = parts.find((p) => p.type === "hour").value;
-  return Number(hourPart) % 24;
+  const hour = fmt(timezone, { hour: "numeric", hour12: false })
+    .formatToParts(date)
+    .find((p) => p.type === "hour").value;
+  return Number(hour) % 24;
 }
 
 /**
- * Returns the UTC calendar (year, 0-based month, day) that a given instant
+ * Returns the calendar (year, 0-based month, day) that a given instant
  * falls on when viewed in `timeZone`.
  */
-const dateFmtCache = new Map();
 function localDateParts(date, timeZone) {
-  const tz = timeZone || "UTC";
-  let fmt = dateFmtCache.get(tz);
-  if (!fmt) {
-    fmt = new Intl.DateTimeFormat("en-US", {
-      timeZone: tz,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    });
-    dateFmtCache.set(tz, fmt);
-  }
-  const parts = fmt.formatToParts(date);
   const map = {};
-  for (const p of parts) if (p.type !== "literal") map[p.type] = p.value;
+  for (const p of fmt(timeZone, {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date)) {
+    if (p.type !== "literal") map[p.type] = p.value;
+  }
   return {
     year: Number(map.year),
     month: Number(map.month) - 1,
@@ -51,18 +40,10 @@ function localDateParts(date, timeZone) {
   };
 }
 
-/** Returns the local weekday index (0=Sunday..6=Saturday) of `date` in `timeZone`. */
-const weekdayFmtCache = new Map();
+/** Local weekday index (0=Sunday..6=Saturday) of `date` in `timeZone`. */
 function localWeekday(date, timeZone) {
-  const tz = timeZone || "UTC";
-  let fmt = weekdayFmtCache.get(tz);
-  if (!fmt) {
-    fmt = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short" });
-    weekdayFmtCache.set(tz, fmt);
-  }
-  const short = fmt.format(date).toLowerCase().slice(0, 3);
-  const map = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
-  return map[short];
+  const { year, month, day } = localDateParts(date, timeZone);
+  return new Date(Date.UTC(year, month, day)).getUTCDay();
 }
 
 /**
