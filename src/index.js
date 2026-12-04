@@ -586,6 +586,8 @@ async function mapWithConcurrency(items, limit, worker) {
 }
 
 const REMINDER_PROCESSING_CONCURRENCY = 8;
+// Discord: unknown channel, missing access, missing permissions.
+const PERMANENT_SEND_ERRORS = new Set([10003, 50001, 50013]);
 const REMINDER_CLAIM_MS = 2 * 60 * 1000;
 
 function reminderNonce(reminderId, dueAt) {
@@ -720,6 +722,20 @@ async function processReminder(reminder, now, claimToken) {
     };
   } catch (err) {
     console.error(`Failed to process reminder ${reminder.id}:`, err.message);
+    if (!PERMANENT_SEND_ERRORS.has(err.code)) return; // transient: retry next pass
+
+    client.users
+      .send(
+        reminder.created_by,
+        `I couldn't post your reminder "${reminder.title}", so I turned it off: ${err.message}`,
+      )
+      .catch(() => {});
+    return {
+      sql: `UPDATE reminders
+            SET enabled = 0, processing_token = NULL, processing_until = NULL
+            WHERE id = ? AND processing_token = ?`,
+      params: [reminder.id, claimToken],
+    };
   }
 }
 
@@ -800,6 +816,7 @@ process.on("unhandledRejection", (reason) => {
 
 process.on("uncaughtException", (err) => {
   console.error("Uncaught exception:", err);
+  process.exit(1); // docker's restart policy brings us back clean
 });
 
 client.login(process.env.DISCORD_TOKEN).catch((err) => {
