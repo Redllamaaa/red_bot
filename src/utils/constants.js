@@ -15,3 +15,5 @@ export const EMBED_LIMITS = {
 
 // Sentinel `channel_id` for reminders delivered to the creator's DMs.
 export const DM_CHANNEL = "dm";
+
+export const DEFAULT_WELCOME = "Welcome {user} to **{server}**! 🎉";

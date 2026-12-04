@@ -1,5 +1,10 @@
 import { runFunCommand } from "./commandRegistry.js";
-import { COLORS, DM_CHANNEL, EMBED_LIMITS } from "./utils/constants.js";
+import {
+  COLORS,
+  DEFAULT_WELCOME,
+  DM_CHANNEL,
+  EMBED_LIMITS,
+} from "./utils/constants.js";
 import { fillTemplate, truncate } from "./utils/utils.js";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
 
@@ -80,14 +85,18 @@ export async function sendReminderMessage(client, reminder, nonce) {
   });
 }
 
-export async function sendBirthdayMessage(client, birthday) {
-  const channel = await client.channels.fetch(birthday.channel_id);
-
-  if (!channel || !channel.isTextBased()) {
+async function textChannel(client, channelId, label) {
+  const channel = await client.channels.fetch(channelId).catch(() => null);
+  if (!channel?.isTextBased()) {
     throw new Error(
-      `Birthday channel ${birthday.channel_id} is missing or not text-based`,
+      `${label} channel ${channelId} is missing or not text-based`,
     );
   }
+  return channel;
+}
+
+export async function sendBirthdayMessage(client, birthday) {
+  const channel = await textChannel(client, birthday.channel_id, "Birthday");
 
   const content = birthday.role_id
     ? `<@&${birthday.role_id}> 🎂 Happy birthday <@${birthday.user_id}>!`
@@ -104,10 +113,7 @@ export async function clearMessages(channel, amount) {
 }
 
 export async function sendLeaveMessage(client, channelId, member, template) {
-  const channel = await client.channels.fetch(channelId).catch(() => null);
-  if (!channel || !channel.isTextBased()) {
-    throw new Error(`Leave channel ${channelId} is missing or not text-based`);
-  }
+  const channel = await textChannel(client, channelId, "Leave");
 
   const displayName = member.user?.tag || member.user?.username || "Someone";
   const description = template
@@ -135,7 +141,7 @@ export async function sendWelcomeMessage(client, channelId, member, template) {
   // Admin-written text: only the new member can be pinged, never @everyone/roles.
   await channel.send({
     content: truncate(
-      fillTemplate(template || "Welcome {user} to **{server}**! 🎉", {
+      fillTemplate(template || DEFAULT_WELCOME, {
         user: `<@${member.id}>`,
         name: member.user?.username || "friend",
         server: member.guild.name,

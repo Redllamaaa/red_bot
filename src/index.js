@@ -56,7 +56,7 @@ import { truncate } from "./utils/utils.js";
 import { birthdayOccursOn, processBirthday } from "./birthdayProcessing.js";
 import { registerCommands } from "../register-commands.js";
 import {
-  getGuildConfig,
+  guildConfigCache,
   getLeaveChannel,
   loadGuildConfigs,
 } from "./utils/guildSettings.js";
@@ -193,22 +193,6 @@ const COMMAND_TABLE = {
       handleBirthdayCommand(adaptInteraction(interaction, "list")),
   },
 
-  "timezone:set": {
-    title: "Timezone Set",
-    run: (interaction) =>
-      handleTimezoneCommand(adaptInteraction(interaction, "set")),
-  },
-  "timezone:view": {
-    title: "Your Timezone",
-    run: (interaction) =>
-      handleTimezoneCommand(adaptInteraction(interaction, "view")),
-  },
-  "timezone:clear": {
-    title: "Timezone Cleared",
-    run: (interaction) =>
-      handleTimezoneCommand(adaptInteraction(interaction, "clear")),
-  },
-
   "reactionrole:post": {
     title: "Reaction-Role Message Posted",
     ephemeral: true,
@@ -230,31 +214,6 @@ const COMMAND_TABLE = {
     run: (interaction) => handleReactionRoleList(interaction),
   },
 
-  "config:view": {
-    title: "Server Config",
-    ephemeral: true,
-    run: (interaction) =>
-      handleConfigCommand(adaptInteraction(interaction, "view")),
-  },
-  "config:manager_role": {
-    title: "Manager Role",
-    ephemeral: true,
-    run: (interaction) =>
-      handleConfigCommand(adaptInteraction(interaction, "manager_role")),
-  },
-  "config:leave_message": {
-    title: "Leave Text",
-    ephemeral: true,
-    run: (interaction) =>
-      handleConfigCommand(adaptInteraction(interaction, "leave_message")),
-  },
-  "config:welcome": {
-    title: "Welcome Message",
-    ephemeral: true,
-    run: (interaction) =>
-      handleConfigCommand(adaptInteraction(interaction, "welcome")),
-  },
-
   roll: {
     title: "Dice Roll",
     color: COLORS.FUN,
@@ -270,26 +229,42 @@ const COMMAND_TABLE = {
     color: COLORS.FUN,
     run: (i) => eightBall(i.options.getString("question")),
   },
-
-  "leavemessage:set": {
-    title: "Leave Channel Set",
-    ephemeral: true,
-    run: (interaction) =>
-      handleLeaveMessageCommand(adaptInteraction(interaction, "set")),
-  },
-  "leavemessage:view": {
-    title: "Leave Channel",
-    ephemeral: true,
-    run: (interaction) =>
-      handleLeaveMessageCommand(adaptInteraction(interaction, "view")),
-  },
-  "leavemessage:clear": {
-    title: "Leave Messages Disabled",
-    ephemeral: true,
-    run: (interaction) =>
-      handleLeaveMessageCommand(adaptInteraction(interaction, "clear")),
-  },
 };
+
+const GROUP_HANDLERS = {
+  config: handleConfigCommand,
+  timezone: handleTimezoneCommand,
+  leavemessage: handleLeaveMessageCommand,
+};
+
+// Subcommand groups that share one handler: `/<group> <sub>` -> handler(adapted, sub).
+for (const [group, subs] of Object.entries({
+  timezone: [
+    ["set", "Timezone Set", false],
+    ["view", "Your Timezone", false],
+    ["clear", "Timezone Cleared", false],
+  ],
+  config: [
+    ["view", "Server Config", true],
+    ["manager_role", "Manager Role", true],
+    ["leave_message", "Leave Text", true],
+    ["welcome", "Welcome Message", true],
+  ],
+  leavemessage: [
+    ["set", "Leave Channel Set", true],
+    ["view", "Leave Channel", true],
+    ["clear", "Leave Messages Disabled", true],
+  ],
+})) {
+  for (const [sub, title, ephemeral] of subs) {
+    COMMAND_TABLE[`${group}:${sub}`] = {
+      title,
+      ephemeral,
+      run: (interaction) =>
+        GROUP_HANDLERS[group](adaptInteraction(interaction, sub)),
+    };
+  }
+}
 
 // Fun commands (compliment, fortune, ...) all share one shape, so they're
 // generated into the same table instead of hand-written one by one.
@@ -704,7 +679,7 @@ client.on("guildMemberRemove", async (member) => {
       client,
       channelId,
       member,
-      getGuildConfig(member.guild.id)?.leave_message,
+      guildConfigCache.get(member.guild.id)?.leave_message,
     );
   } catch (err) {
     console.error("Failed to send leave message:", err.message);
@@ -712,7 +687,7 @@ client.on("guildMemberRemove", async (member) => {
 });
 
 client.on("guildMemberAdd", async (member) => {
-  const config = getGuildConfig(member.guild.id);
+  const config = guildConfigCache.get(member.guild.id);
   if (!config?.welcome_channel_id || member.user.bot) return;
   try {
     await sendWelcomeMessage(

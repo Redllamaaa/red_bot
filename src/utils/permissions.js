@@ -1,5 +1,5 @@
 import { PermissionsBitField } from "discord.js";
-import { getGuildConfig } from "./guildSettings.js";
+import { guildConfigCache } from "./guildSettings.js";
 
 export const OWNER_ID = "661140312248549376";
 
@@ -59,7 +59,7 @@ export function checkPermission(interaction, permissionKey, message) {
   const permission = ROLE_PERMISSIONS[permissionKey] || {};
 
   // Env-configured roles still work; a per-server manager role adds to them.
-  const managerRole = getGuildConfig(
+  const managerRole = guildConfigCache.get(
     interaction.guild_id ?? interaction.guildId,
   )?.manager_role_id;
 

@@ -41,10 +41,6 @@ const CONFIG_COLUMNS = [
 ];
 export const guildConfigCache = new Map();
 
-export function getGuildConfig(guildId) {
-  return guildConfigCache.get(guildId);
-}
-
 export async function loadGuildConfigs() {
   await db
     .prepare(

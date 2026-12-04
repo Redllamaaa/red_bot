@@ -6,7 +6,11 @@ import {
   parseNaturalDateTime,
   parseNaturalSchedule,
 } from "./scheduling.js";
-import { DM_CHANNEL, EMBED_LIMITS } from "./utils/constants.js";
+import {
+  DEFAULT_WELCOME,
+  DM_CHANNEL,
+  EMBED_LIMITS,
+} from "./utils/constants.js";
 import { truncate } from "./utils/utils.js";
 import { checkPermission, getUserId, isAdmin } from "./utils/permissions.js";
 import {
@@ -19,7 +23,7 @@ import {
   getLeaveChannel,
   setLeaveChannel,
   clearLeaveChannel,
-  getGuildConfig,
+  guildConfigCache,
   setGuildConfig,
 } from "./utils/guildSettings.js";
 
@@ -456,7 +460,7 @@ export async function handleRemindList(interaction) {
     .prepare(
       `SELECT id, created_by, channel_id, type, title, command_name, interval_minutes, schedule_text, fire_at, active_hours_start, active_hours_end, timezone
      FROM reminders WHERE guild_id = ? AND enabled = 1
-       AND (channel_id != ? OR created_by = ?) ORDER BY rowid DESC LIMIT 20`,
+       AND ${NOT_OTHERS_DM} ORDER BY rowid DESC LIMIT 20`,
     )
     .bind(interaction.guild_id, DM_CHANNEL, getUserId(interaction))
     .all();
@@ -465,23 +469,25 @@ export async function handleRemindList(interaction) {
     return { success: "No active reminders in this server." };
 
   const lines = results.map((r) => {
+    const dm = r.channel_id === DM_CHANNEL ? " 📩 DM" : "";
     if (r.type === "once") {
       const ts = Math.floor(Date.parse(r.fire_at) / 1000);
-      return `\`${r.id.slice(0, 8)}\` **${r.title}** — <t:${ts}:F> (<t:${ts}:R>)${r.channel_id === DM_CHANNEL ? " 📩 DM" : ""} · by <@${r.created_by}>`;
+      return `\`${r.id.slice(0, 8)}\` **${r.title}** — <t:${ts}:F> (<t:${ts}:R>)${dm} · by <@${r.created_by}>`;
     }
     const schedule = r.schedule_text || `every ${r.interval_minutes}m`;
     const window =
       r.active_hours_start != null
         ? ` (active ${r.active_hours_start}:00-${r.active_hours_end}:00 ${r.timezone})`
         : "";
-    const suffix =
-      (r.command_name ? ` [runs \`${r.command_name}\`]` : "") +
-      (r.channel_id === DM_CHANNEL ? " 📩 DM" : "");
+    const suffix = (r.command_name ? ` [runs \`${r.command_name}\`]` : "") + dm;
     return `\`${r.id.slice(0, 8)}\` **${r.title}** — ${schedule}${window}${suffix} · by <@${r.created_by}>`;
   });
 
   return { success: lines.join("\n") };
 }
+
+// Hides other people's DM reminders (bind DM_CHANNEL, then the caller's id).
+const NOT_OTHERS_DM = "(channel_id != ? OR created_by = ?)";
 
 /** Resolves an ID prefix to a reminder the caller may change: { reminder } or { error }. */
 async function findManageableReminder(interaction, idPrefix, action) {
@@ -490,7 +496,7 @@ async function findManageableReminder(interaction, idPrefix, action) {
   const { results } = await db
     .prepare(
       `SELECT id, created_by FROM reminders WHERE guild_id = ? AND id LIKE ? ESCAPE '\\' AND enabled = 1
-       AND (channel_id != ? OR created_by = ?)`,
+       AND ${NOT_OTHERS_DM}`,
     )
     .bind(
       interaction.guild_id,
@@ -567,7 +573,7 @@ export async function reminderIdChoices(guildId, typed, userId) {
     .prepare(
       `SELECT id, title FROM reminders
        WHERE guild_id = ? AND enabled = 1 AND (id LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')
-       AND (channel_id != ? OR created_by = ?)
+       AND ${NOT_OTHERS_DM}
        ORDER BY rowid DESC LIMIT 25`,
     )
     .bind(guildId, like, like, DM_CHANNEL, userId)
@@ -923,8 +929,6 @@ export async function handleLeaveMessageCommand(interaction) {
   return { error: "Unknown leavemessage command." };
 }
 
-const DEFAULT_WELCOME = "Welcome {user} to **{server}**! 🎉";
-
 /** `/config`: per-server manager role, leave text and welcome message (admins only). */
 export async function handleConfigCommand(interaction) {
   if (!isAdmin(interaction)) {
@@ -938,7 +942,7 @@ export async function handleConfigCommand(interaction) {
 
   switch (interaction.data?.subcommand) {
     case "view": {
-      const c = getGuildConfig(guildId) || {};
+      const c = guildConfigCache.get(guildId) || {};
       const leaveChannel = await getLeaveChannel(guildId);
       return {
         success: [
