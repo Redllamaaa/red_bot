@@ -31,3 +31,24 @@ test("animal commands download and return a Discord image attachment", async (t)
     "https://images.example.net/example.jpeg",
   ]);
 });
+
+test("text commands return a string without any network call", async (t) => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = () => assert.fail("text commands must not fetch");
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  for (const name of [
+    "compliment",
+    "fortune",
+    "funfact",
+    "pizzaidea",
+    "lifetruth",
+    "thought",
+  ]) {
+    const text = await commandRegistry[name]();
+    assert.equal(typeof text, "string");
+    assert.ok(text.length > 0, name);
+  }
+});

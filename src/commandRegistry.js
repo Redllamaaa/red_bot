@@ -1,3 +1,12 @@
+import compliments from "./data/compliments.json" with { type: "json" };
+import fortunes from "./data/fortunes.json" with { type: "json" };
+import funfacts from "./data/funfacts.json" with { type: "json" };
+import pizzaideas from "./data/pizzaideas.json" with { type: "json" };
+import lifetruths from "./data/lifetruths.json" with { type: "json" };
+import thoughts from "./data/thoughts.json" with { type: "json" };
+
+// Text lists come from github.com/LakhindarPal/my-fun-api (MIT, see
+// data/LICENSE-my-fun-api); no network call, so they can't time out.
 const FUN_API_TIMEOUT_MS = 8000;
 const MAX_ANIMAL_IMAGE_BYTES = 8 * 1024 * 1024;
 
@@ -19,17 +28,7 @@ async function fetchJson(url, label) {
   }
 }
 
-async function fetchFunApi(endpoint) {
-  const data = await fetchJson(
-    `https://my-fun-api.onrender.com/${endpoint}`,
-    endpoint,
-  );
-  const values = data?.data ? Object.values(data.data) : [];
-  if (!values.length) {
-    throw new Error(`${endpoint} API returned an unexpected response shape`);
-  }
-  return values[0]; // grabs whichever field it returns
-}
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
 // Returns { text, image } instead of a plain string; runFunCommand knows
 // how to handle both shapes.
@@ -83,12 +82,12 @@ async function fetchAnimal(animal) {
 }
 
 export const commandRegistry = {
-  compliment: () => fetchFunApi("compliment"),
-  fortune: () => fetchFunApi("fortune"),
-  funfact: () => fetchFunApi("funfact"),
-  pizzaidea: () => fetchFunApi("pizzaidea"),
-  lifetruth: () => fetchFunApi("lifetruth"),
-  thought: () => fetchFunApi("thought"),
+  compliment: () => pick(compliments),
+  fortune: () => pick(fortunes),
+  funfact: () => pick(funfacts),
+  pizzaidea: () => pick(pizzaideas),
+  lifetruth: () => pick(lifetruths),
+  thought: () => pick(thoughts),
   fox: () => fetchAnimal("fox"),
   cat: () => fetchAnimal("cat"),
   birb: () => fetchAnimal("birb"),
