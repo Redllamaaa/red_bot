@@ -30,3 +30,58 @@ export async function clearLeaveChannel(guildId) {
     .bind(new Date().toISOString(), guildId)
     .run();
 }
+
+// Per-server config. A separate table (created at boot) so no manual
+// migration is needed; cached in memory so permission checks stay sync.
+const CONFIG_COLUMNS = [
+  "manager_role_id",
+  "leave_message",
+  "welcome_channel_id",
+  "welcome_message",
+];
+export const guildConfigCache = new Map();
+
+export function getGuildConfig(guildId) {
+  return guildConfigCache.get(guildId);
+}
+
+export async function loadGuildConfigs() {
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS guild_config (
+        guild_id           TEXT PRIMARY KEY,
+        manager_role_id    TEXT,
+        leave_message      TEXT,
+        welcome_channel_id TEXT,
+        welcome_message    TEXT,
+        updated_at         TEXT NOT NULL
+      )`,
+    )
+    .run();
+  const { results } = await db.prepare(`SELECT * FROM guild_config`).all();
+  for (const row of results) guildConfigCache.set(row.guild_id, row);
+}
+
+/** Upserts the given config columns (null clears) and refreshes the cache. */
+export async function setGuildConfig(guildId, patch) {
+  const cols = Object.keys(patch);
+  if (!cols.length || cols.some((c) => !CONFIG_COLUMNS.includes(c))) {
+    throw new Error("Invalid guild config columns");
+  }
+  const now = new Date().toISOString();
+  await db
+    .prepare(
+      `INSERT INTO guild_config (guild_id, ${cols.join(", ")}, updated_at)
+       VALUES (?, ${cols.map(() => "?").join(", ")}, ?)
+       ON CONFLICT(guild_id) DO UPDATE SET
+         ${cols.map((c) => `${c} = excluded.${c}`).join(", ")},
+         updated_at = excluded.updated_at`,
+    )
+    .bind(guildId, ...cols.map((c) => patch[c]), now)
+    .run();
+  guildConfigCache.set(guildId, {
+    ...guildConfigCache.get(guildId),
+    guild_id: guildId,
+    ...patch,
+  });
+}

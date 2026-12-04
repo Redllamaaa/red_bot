@@ -12,3 +12,6 @@ export const EMBED_LIMITS = {
   TITLE: 256,
   DESCRIPTION: 4096,
 };
+
+// Sentinel `channel_id` for reminders delivered to the creator's DMs.
+export const DM_CHANNEL = "dm";

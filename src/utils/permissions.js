@@ -1,4 +1,5 @@
 import { PermissionsBitField } from "discord.js";
+import { getGuildConfig } from "./guildSettings.js";
 
 export const OWNER_ID = "661140312248549376";
 
@@ -57,8 +58,13 @@ export function isAdmin(interaction) {
 export function checkPermission(interaction, permissionKey, message) {
   const permission = ROLE_PERMISSIONS[permissionKey] || {};
 
+  // Env-configured roles still work; a per-server manager role adds to them.
+  const managerRole = getGuildConfig(
+    interaction.guild_id ?? interaction.guildId,
+  )?.manager_role_id;
+
   const allowed =
-    hasAnyRole(interaction, permission.roles || []) ||
+    hasAnyRole(interaction, [...(permission.roles || []), managerRole]) ||
     isUser(interaction, permission.users || []) ||
     (permission.allowAdmin && isAdmin(interaction));
 

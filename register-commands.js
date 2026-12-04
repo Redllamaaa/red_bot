@@ -29,6 +29,104 @@ function buildCommands() {
     ...funCommands,
 
     {
+      name: "roll",
+      description: "Roll dice, e.g. d20 or 3d6+2",
+      options: [
+        {
+          type: 3,
+          name: "dice",
+          description: "NdM with optional +/- modifier (default d6)",
+          required: false,
+        },
+      ],
+    },
+    {
+      name: "choose",
+      description: "Pick one option at random",
+      options: [
+        {
+          type: 3,
+          name: "options",
+          description: "Options separated by commas, e.g. pizza, tacos",
+          required: true,
+        },
+      ],
+    },
+    {
+      name: "8ball",
+      description: "Ask the magic 8-ball",
+      options: [
+        {
+          type: 3,
+          name: "question",
+          description: "Your yes/no question",
+          required: true,
+        },
+      ],
+    },
+
+    // Message context menu (right-click a message > Apps).
+    { name: "Remind me about this", type: 3, contexts: [0] },
+
+    {
+      name: "config",
+      description: "Server settings for the bot",
+      default_member_permissions: "8", // Administrator
+      contexts: [0],
+      options: [
+        { type: 1, name: "view", description: "Show the current settings" },
+        {
+          type: 1,
+          name: "manager_role",
+          description:
+            "Role that can manage reminders, birthdays and reaction roles",
+          options: [
+            {
+              type: 8, // ROLE
+              name: "role",
+              description: "Leave empty to clear",
+              required: false,
+            },
+          ],
+        },
+        {
+          type: 1,
+          name: "leave_message",
+          description: "Custom leave text ({name}, {server})",
+          options: [
+            {
+              type: 3,
+              name: "text",
+              description: "Leave empty to reset to the default",
+              required: false,
+            },
+          ],
+        },
+        {
+          type: 1,
+          name: "welcome",
+          description: "Welcome new members ({user}, {name}, {server})",
+          options: [
+            {
+              type: 7, // CHANNEL
+              name: "channel",
+              description: "Where to welcome them (leave empty to turn off)",
+              required: false,
+              channel_types: [0],
+            },
+            {
+              type: 3,
+              name: "message",
+              description:
+                "Welcome text (default: Welcome {user} to {server}!)",
+              required: false,
+            },
+          ],
+        },
+      ],
+    },
+
+    {
       name: "remind",
       description: "Manage reminders",
       options: [
@@ -158,6 +256,38 @@ function buildCommands() {
               type: 8,
               name: "role",
               description: "Role to ping (defaults to you if omitted)",
+              required: false,
+            },
+          ],
+        },
+
+        {
+          type: 1,
+          name: "me",
+          description: "Remind just you, by DM (give either time or every)",
+          options: [
+            {
+              type: 3,
+              name: "message",
+              description: "Reminder text",
+              required: true,
+            },
+            {
+              type: 3,
+              name: "time",
+              description: "One-off: when, e.g. in 2 hours or tomorrow at 9pm",
+              required: false,
+            },
+            {
+              type: 3,
+              name: "every",
+              description: "Repeating: e.g. every 3 hours, every monday",
+              required: false,
+            },
+            {
+              type: 3,
+              name: "title",
+              description: "Optional title",
               required: false,
             },
           ],

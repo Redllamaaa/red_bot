@@ -14,6 +14,7 @@ import {
   sendReminderMessage,
   sendBirthdayMessage,
   sendLeaveMessage,
+  sendWelcomeMessage,
   clearMessages,
 } from "./discord.js";
 import {
@@ -28,6 +29,8 @@ import {
   handleRemindList,
   handleRemindDelete,
   handleRemindEdit,
+  handleRemindMe,
+  handleConfigCommand,
   reminderIdChoices,
   handleRemindCommand,
   handleBirthdayCommand,
@@ -52,7 +55,18 @@ import { COLORS, EMBED_LIMITS } from "./utils/constants.js";
 import { truncate } from "./utils/utils.js";
 import { birthdayOccursOn, processBirthday } from "./birthdayProcessing.js";
 import { registerCommands } from "../register-commands.js";
-import { getLeaveChannel } from "./utils/guildSettings.js";
+import {
+  getGuildConfig,
+  getLeaveChannel,
+  loadGuildConfigs,
+} from "./utils/guildSettings.js";
+import {
+  CONTEXT_COMMAND_NAME,
+  handleRemindModalSubmit,
+  isRemindModal,
+  showRemindModal,
+} from "./contextRemind.js";
+import { choose, eightBall, rollDice } from "./utilities.js";
 
 const client = new Client({
   intents: [
@@ -148,6 +162,11 @@ const COMMAND_TABLE = {
     run: (interaction) => handleRemindDelete(adaptInteraction(interaction)),
   },
 
+  "remind:me": {
+    title: "DM Reminder Set",
+    ephemeral: true,
+    run: (interaction) => handleRemindMe(adaptInteraction(interaction)),
+  },
   "remind:edit": {
     title: "Reminder Updated",
     run: (interaction) => handleRemindEdit(adaptInteraction(interaction)),
@@ -209,6 +228,47 @@ const COMMAND_TABLE = {
     title: "Reaction Roles",
     ephemeral: true,
     run: (interaction) => handleReactionRoleList(interaction),
+  },
+
+  "config:view": {
+    title: "Server Config",
+    ephemeral: true,
+    run: (interaction) =>
+      handleConfigCommand(adaptInteraction(interaction, "view")),
+  },
+  "config:manager_role": {
+    title: "Manager Role",
+    ephemeral: true,
+    run: (interaction) =>
+      handleConfigCommand(adaptInteraction(interaction, "manager_role")),
+  },
+  "config:leave_message": {
+    title: "Leave Text",
+    ephemeral: true,
+    run: (interaction) =>
+      handleConfigCommand(adaptInteraction(interaction, "leave_message")),
+  },
+  "config:welcome": {
+    title: "Welcome Message",
+    ephemeral: true,
+    run: (interaction) =>
+      handleConfigCommand(adaptInteraction(interaction, "welcome")),
+  },
+
+  roll: {
+    title: "Dice Roll",
+    color: COLORS.FUN,
+    run: (i) => rollDice(i.options.getString("dice") || undefined),
+  },
+  choose: {
+    title: "Decision",
+    color: COLORS.FUN,
+    run: (i) => choose(i.options.getString("options")),
+  },
+  "8ball": {
+    title: "Magic 8-Ball",
+    color: COLORS.FUN,
+    run: (i) => eightBall(i.options.getString("question")),
   },
 
   "leavemessage:set": {
@@ -342,6 +402,12 @@ client.once("clientReady", async () => {
     console.error("Failed to refresh slash commands on boot:", err.message);
   }
 
+  try {
+    await loadGuildConfigs();
+  } catch (err) {
+    console.error("Failed to load server config:", err.message);
+  }
+
   scheduleNextReminderCheck(0);
 });
 
@@ -374,7 +440,11 @@ client.on("interactionCreate", async (interaction) => {
       const { name, value } = interaction.options.getFocused(true);
       if (name === "id") {
         await interaction.respond(
-          await reminderIdChoices(interaction.guildId, value),
+          await reminderIdChoices(
+            interaction.guildId,
+            value,
+            interaction.user.id,
+          ),
         );
       }
     } catch (err) {
@@ -518,6 +588,14 @@ client.on("interactionCreate", async (interaction) => {
   }
 
   if (interaction.isModalSubmit()) {
+    if (isRemindModal(interaction.customId)) {
+      try {
+        await handleRemindModalSubmit(interaction);
+      } catch (err) {
+        console.error("Remind-me modal error:", err);
+      }
+      return;
+    }
     if (interaction.customId.startsWith("rw:modal:")) {
       try {
         await handleWizardModalSubmit(interaction);
@@ -534,6 +612,17 @@ client.on("interactionCreate", async (interaction) => {
         await handleWizardSelectMenu(interaction);
       } catch (err) {
         console.error("Reminder wizard select error:", err);
+      }
+    }
+    return;
+  }
+
+  if (interaction.isMessageContextMenuCommand()) {
+    if (interaction.commandName === CONTEXT_COMMAND_NAME) {
+      try {
+        await showRemindModal(interaction);
+      } catch (err) {
+        console.error("Context menu error:", err);
       }
     }
     return;
@@ -611,9 +700,29 @@ client.on("guildMemberRemove", async (member) => {
   try {
     const channelId = await getLeaveChannel(member.guild.id);
     if (!channelId) return;
-    await sendLeaveMessage(client, channelId, member);
+    await sendLeaveMessage(
+      client,
+      channelId,
+      member,
+      getGuildConfig(member.guild.id)?.leave_message,
+    );
   } catch (err) {
     console.error("Failed to send leave message:", err.message);
+  }
+});
+
+client.on("guildMemberAdd", async (member) => {
+  const config = getGuildConfig(member.guild.id);
+  if (!config?.welcome_channel_id || member.user.bot) return;
+  try {
+    await sendWelcomeMessage(
+      client,
+      config.welcome_channel_id,
+      member,
+      config.welcome_message,
+    );
+  } catch (err) {
+    console.error("Failed to send welcome message:", err.message);
   }
 });
 
@@ -644,8 +753,8 @@ async function mapWithConcurrency(items, limit, worker) {
 }
 
 const REMINDER_PROCESSING_CONCURRENCY = 8;
-// Discord: unknown channel, missing access, missing permissions.
-const PERMANENT_SEND_ERRORS = new Set([10003, 50001, 50013]);
+// Discord: unknown channel, missing access, DMs closed, missing permissions.
+const PERMANENT_SEND_ERRORS = new Set([10003, 50001, 50007, 50013]);
 const REMINDER_CLAIM_MS = 2 * 60 * 1000;
 
 function reminderNonce(reminderId, dueAt) {

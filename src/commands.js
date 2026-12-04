@@ -6,7 +6,7 @@ import {
   parseNaturalDateTime,
   parseNaturalSchedule,
 } from "./scheduling.js";
-import { EMBED_LIMITS } from "./utils/constants.js";
+import { DM_CHANNEL, EMBED_LIMITS } from "./utils/constants.js";
 import { truncate } from "./utils/utils.js";
 import { checkPermission, getUserId, isAdmin } from "./utils/permissions.js";
 import {
@@ -19,6 +19,8 @@ import {
   getLeaveChannel,
   setLeaveChannel,
   clearLeaveChannel,
+  getGuildConfig,
+  setGuildConfig,
 } from "./utils/guildSettings.js";
 
 /** Pulls named options out of a Discord interaction payload into a flat object. */
@@ -388,6 +390,36 @@ export async function handleRemindOnce(interaction) {
   return appendTimezoneHint(result, isExplicit, timezone);
 }
 
+/** `/remind me`: a one-off (`time`) or repeating (`every`) reminder delivered to DMs. */
+export async function handleRemindMe(interaction) {
+  if (!interaction.guild_id) {
+    return { error: "This command can only be used inside a server." };
+  }
+  const opts = optionMap(interaction);
+  if (Boolean(opts.time) === Boolean(opts.every)) {
+    return { error: "Give either `time` (one-off) or `every` (repeating)." };
+  }
+
+  const userId = getUserId(interaction);
+  const { timezone, isExplicit } = await resolveUserTimezone(
+    userId,
+    interaction.locale,
+  );
+  const base = {
+    guildId: interaction.guild_id,
+    channelId: DM_CHANNEL,
+    userId,
+    message: opts.message,
+    title: opts.title,
+    timezone,
+  };
+  const result = opts.time
+    ? await createOnceReminder({ ...base, time: opts.time })
+    : await createRepeatingReminder({ ...base, every: opts.every });
+
+  return appendTimezoneHint(result, isExplicit, timezone);
+}
+
 export async function handleRemindRepeat(interaction) {
   const permissionError = checkPermission(
     interaction,
@@ -422,10 +454,11 @@ export async function handleRemindRepeat(interaction) {
 export async function handleRemindList(interaction) {
   const { results } = await db
     .prepare(
-      `SELECT id, created_by, type, title, command_name, interval_minutes, schedule_text, fire_at, active_hours_start, active_hours_end, timezone
-     FROM reminders WHERE guild_id = ? AND enabled = 1 ORDER BY rowid DESC LIMIT 20`,
+      `SELECT id, created_by, channel_id, type, title, command_name, interval_minutes, schedule_text, fire_at, active_hours_start, active_hours_end, timezone
+     FROM reminders WHERE guild_id = ? AND enabled = 1
+       AND (channel_id != ? OR created_by = ?) ORDER BY rowid DESC LIMIT 20`,
     )
-    .bind(interaction.guild_id)
+    .bind(interaction.guild_id, DM_CHANNEL, getUserId(interaction))
     .all();
 
   if (!results.length)
@@ -434,14 +467,16 @@ export async function handleRemindList(interaction) {
   const lines = results.map((r) => {
     if (r.type === "once") {
       const ts = Math.floor(Date.parse(r.fire_at) / 1000);
-      return `\`${r.id.slice(0, 8)}\` **${r.title}** — <t:${ts}:F> (<t:${ts}:R>) · by <@${r.created_by}>`;
+      return `\`${r.id.slice(0, 8)}\` **${r.title}** — <t:${ts}:F> (<t:${ts}:R>)${r.channel_id === DM_CHANNEL ? " 📩 DM" : ""} · by <@${r.created_by}>`;
     }
     const schedule = r.schedule_text || `every ${r.interval_minutes}m`;
     const window =
       r.active_hours_start != null
         ? ` (active ${r.active_hours_start}:00-${r.active_hours_end}:00 ${r.timezone})`
         : "";
-    const suffix = r.command_name ? ` [runs \`${r.command_name}\`]` : "";
+    const suffix =
+      (r.command_name ? ` [runs \`${r.command_name}\`]` : "") +
+      (r.channel_id === DM_CHANNEL ? " 📩 DM" : "");
     return `\`${r.id.slice(0, 8)}\` **${r.title}** — ${schedule}${window}${suffix} · by <@${r.created_by}>`;
   });
 
@@ -454,9 +489,15 @@ async function findManageableReminder(interaction, idPrefix, action) {
 
   const { results } = await db
     .prepare(
-      `SELECT id, created_by FROM reminders WHERE guild_id = ? AND id LIKE ? ESCAPE '\\' AND enabled = 1`,
+      `SELECT id, created_by FROM reminders WHERE guild_id = ? AND id LIKE ? ESCAPE '\\' AND enabled = 1
+       AND (channel_id != ? OR created_by = ?)`,
     )
-    .bind(interaction.guild_id, `${escapedPrefix}%`)
+    .bind(
+      interaction.guild_id,
+      `${escapedPrefix}%`,
+      DM_CHANNEL,
+      getUserId(interaction),
+    )
     .all();
 
   if (!results.length)
@@ -520,15 +561,16 @@ export async function handleRemindEdit(interaction) {
 }
 
 /** Autocomplete choices for the reminder `id` option: matches ID prefix or title. */
-export async function reminderIdChoices(guildId, typed) {
+export async function reminderIdChoices(guildId, typed, userId) {
   const like = `%${String(typed || "").replace(/[\\%_]/g, "\\$&")}%`;
   const { results } = await db
     .prepare(
       `SELECT id, title FROM reminders
        WHERE guild_id = ? AND enabled = 1 AND (id LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')
+       AND (channel_id != ? OR created_by = ?)
        ORDER BY rowid DESC LIMIT 25`,
     )
-    .bind(guildId, like, like)
+    .bind(guildId, like, like, DM_CHANNEL, userId)
     .all();
   return results.map((r) => ({
     name: truncate(`${r.title} (${r.id.slice(0, 8)})`, 100),
@@ -879,4 +921,66 @@ export async function handleLeaveMessageCommand(interaction) {
   }
 
   return { error: "Unknown leavemessage command." };
+}
+
+const DEFAULT_WELCOME = "Welcome {user} to **{server}**! 🎉";
+
+/** `/config`: per-server manager role, leave text and welcome message (admins only). */
+export async function handleConfigCommand(interaction) {
+  if (!isAdmin(interaction)) {
+    return { error: "You need Administrator permission to manage this." };
+  }
+  const guildId = interaction.guild_id;
+  if (!guildId) {
+    return { error: "This command can only be used inside a server." };
+  }
+  const opts = optionMap(interaction);
+
+  switch (interaction.data?.subcommand) {
+    case "view": {
+      const c = getGuildConfig(guildId) || {};
+      const leaveChannel = await getLeaveChannel(guildId);
+      return {
+        success: [
+          `**Manager role:** ${c.manager_role_id ? `<@&${c.manager_role_id}>` : "none (env roles / admins only)"}`,
+          `**Leave channel:** ${leaveChannel ? `<#${leaveChannel}>` : "off"} (set with \`/leavemessage\`)`,
+          `**Leave text:** ${c.leave_message || "default"}`,
+          `**Welcome channel:** ${c.welcome_channel_id ? `<#${c.welcome_channel_id}>` : "off"}`,
+          `**Welcome text:** ${c.welcome_message || DEFAULT_WELCOME}`,
+        ].join("\n"),
+      };
+    }
+
+    case "manager_role":
+      await setGuildConfig(guildId, { manager_role_id: opts.role || null });
+      return {
+        success: opts.role
+          ? `<@&${opts.role}> can now manage reminders, birthdays and reaction roles.`
+          : "Manager role cleared.",
+      };
+
+    case "leave_message":
+      await setGuildConfig(guildId, {
+        leave_message: opts.text ? truncate(opts.text, 500) : null,
+      });
+      return {
+        success: opts.text
+          ? "Leave text updated. Placeholders: `{name}`, `{server}`."
+          : "Leave text reset to the default.",
+      };
+
+    case "welcome": {
+      const patch = { welcome_channel_id: opts.channel || null };
+      if (opts.message) patch.welcome_message = truncate(opts.message, 500);
+      await setGuildConfig(guildId, patch);
+      return {
+        success: opts.channel
+          ? `Welcome messages will be sent in <#${opts.channel}>. Placeholders: \`{user}\`, \`{name}\`, \`{server}\`.`
+          : "Welcome messages are now disabled.",
+      };
+    }
+
+    default:
+      return { error: "Unknown config command." };
+  }
 }

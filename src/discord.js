@@ -1,13 +1,16 @@
 import { runFunCommand } from "./commandRegistry.js";
-import { COLORS, EMBED_LIMITS } from "./utils/constants.js";
-import { truncate } from "./utils/utils.js";
+import { COLORS, DM_CHANNEL, EMBED_LIMITS } from "./utils/constants.js";
+import { fillTemplate, truncate } from "./utils/utils.js";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
 
 /**
  * Sends a message (with optional embed + role ping) to a channel using discord.js.
  */
 export async function sendReminderMessage(client, reminder, nonce) {
-  const channel = await client.channels.fetch(reminder.channel_id);
+  const isDm = reminder.channel_id === DM_CHANNEL;
+  const channel = isDm
+    ? await client.users.fetch(reminder.created_by)
+    : await client.channels.fetch(reminder.channel_id);
   if (!channel) {
     throw new Error(`Channel ${reminder.channel_id} not found.`);
   }
@@ -28,7 +31,7 @@ export async function sendReminderMessage(client, reminder, nonce) {
   if (hasRole) {
     content = `<@&${reminder.ping_role_id}>`;
     allowedMentions = { roles: [reminder.ping_role_id] };
-  } else if (!isCommandReminder) {
+  } else if (!isCommandReminder && !isDm) {
     content = `<@${reminder.created_by}>`;
     allowedMentions = { users: [reminder.created_by] };
   }
@@ -100,20 +103,45 @@ export async function clearMessages(channel, amount) {
   return deleted.size;
 }
 
-export async function sendLeaveMessage(client, channelId, member) {
+export async function sendLeaveMessage(client, channelId, member, template) {
   const channel = await client.channels.fetch(channelId).catch(() => null);
   if (!channel || !channel.isTextBased()) {
     throw new Error(`Leave channel ${channelId} is missing or not text-based`);
   }
 
   const displayName = member.user?.tag || member.user?.username || "Someone";
+  const description = template
+    ? fillTemplate(template, { name: displayName, server: member.guild?.name })
+    : `So... **${displayName}** left the server, HOPE THEY ARE HAPPIED NOW!, farewell TwT.`;
 
   await channel.send({
     embeds: [
       {
-        description: `So... **${displayName}** left the server, HOPE THEY ARE HAPPIED NOW!, farewell TwT.`,
+        description: truncate(description, EMBED_LIMITS.DESCRIPTION),
         color: COLORS.DEFAULT,
       },
     ],
+  });
+}
+
+export async function sendWelcomeMessage(client, channelId, member, template) {
+  const channel = await client.channels.fetch(channelId).catch(() => null);
+  if (!channel || !channel.isTextBased()) {
+    throw new Error(
+      `Welcome channel ${channelId} is missing or not text-based`,
+    );
+  }
+
+  // Admin-written text: only the new member can be pinged, never @everyone/roles.
+  await channel.send({
+    content: truncate(
+      fillTemplate(template || "Welcome {user} to **{server}**! 🎉", {
+        user: `<@${member.id}>`,
+        name: member.user?.username || "friend",
+        server: member.guild.name,
+      }),
+      2000,
+    ),
+    allowedMentions: { users: [member.id] },
   });
 }
