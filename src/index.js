@@ -862,6 +862,12 @@ async function processReminder(reminder, now, claimToken) {
       }
     }
 
+    if (!enabled) {
+      return {
+        sql: `DELETE FROM reminders WHERE id = ? AND processing_token = ?`,
+        params: [reminder.id, claimToken],
+      };
+    }
     return {
       sql: `UPDATE reminders
             SET last_sent_at = ?, next_eligible_at = ?, enabled = ?,
@@ -886,9 +892,7 @@ async function processReminder(reminder, now, claimToken) {
       )
       .catch(() => {});
     return {
-      sql: `UPDATE reminders
-            SET enabled = 0, processing_token = NULL, processing_until = NULL
-            WHERE id = ? AND processing_token = ?`,
+      sql: `DELETE FROM reminders WHERE id = ? AND processing_token = ?`,
       params: [reminder.id, claimToken],
     };
   }

@@ -533,7 +533,7 @@ export async function handleRemindDelete(interaction) {
   if (error) return { error };
 
   await db
-    .prepare(`UPDATE reminders SET enabled = 0 WHERE id = ?`)
+    .prepare(`DELETE FROM reminders WHERE id = ?`)
     .bind(reminder.id)
     .run();
 
