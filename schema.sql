@@ -98,3 +98,23 @@ ON reaction_roles (guild_id, message_id);
 
 CREATE INDEX IF NOT EXISTS idx_reaction_roles_group
 ON reaction_roles (guild_id, group_name);
+
+-- Bot health, read by red_dashboard (/bot). Also created at boot by src/botStatus.js.
+CREATE TABLE IF NOT EXISTS bot_status (
+  id           INTEGER PRIMARY KEY CHECK (id = 1),
+  last_seen_at TEXT NOT NULL,
+  started_at   TEXT NOT NULL,
+  version      TEXT,
+  guilds_json  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bot_heartbeats (ts TEXT PRIMARY KEY);
+
+CREATE TABLE IF NOT EXISTS bot_logs (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  level      TEXT NOT NULL,
+  message    TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_bot_logs_created ON bot_logs (created_at);

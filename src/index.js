@@ -67,6 +67,11 @@ import {
   showRemindModal,
 } from "./contextRemind.js";
 import { choose, eightBall, rollDice } from "./utilities.js";
+import {
+  ensureStatusTables,
+  installLogCapture,
+  startHeartbeat,
+} from "./botStatus.js";
 
 const client = new Client({
   intents: [
@@ -381,6 +386,14 @@ client.once("clientReady", async () => {
     await loadGuildConfigs();
   } catch (err) {
     console.error("Failed to load server config:", err.message);
+  }
+
+  try {
+    await ensureStatusTables();
+    installLogCapture();
+    startHeartbeat(client);
+  } catch (err) {
+    console.error("Failed to start bot status reporting:", err.message);
   }
 
   scheduleNextReminderCheck(0);

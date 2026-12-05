@@ -1,0 +1,127 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { readFileSync } from "node:fs";
+import { format } from "node:util";
+import { db as defaultDb } from "./db.js";
+
+export const HEARTBEAT_MS = 60_000;
+const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_LOG_LEN = 1000;
+const MAX_LOG_ROWS = 1000;
+
+const TABLES = [
+  `CREATE TABLE IF NOT EXISTS bot_status (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    last_seen_at TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    version TEXT,
+    guilds_json TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS bot_heartbeats (ts TEXT PRIMARY KEY)`,
+  `CREATE TABLE IF NOT EXISTS bot_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    level TEXT NOT NULL,
+    message TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_bot_logs_created ON bot_logs (created_at)`,
+];
+
+export async function ensureStatusTables(db = defaultDb) {
+  for (const sql of TABLES) await db.prepare(sql).run();
+}
+
+export function readVersion() {
+  try {
+    const pkg = new URL("../package.json", import.meta.url);
+    return JSON.parse(readFileSync(pkg, "utf8")).version ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** One heartbeat: upsert status, record the beat, prune rows past retention. */
+export async function writeHeartbeat(
+  db,
+  { guilds, startedAt, version, now = new Date() },
+) {
+  const ts = now.toISOString();
+  const cutoff = new Date(now.getTime() - RETENTION_MS).toISOString();
+
+  await db
+    .prepare(
+      `INSERT INTO bot_status (id, last_seen_at, started_at, version, guilds_json)
+       VALUES (1, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         last_seen_at = excluded.last_seen_at,
+         started_at = excluded.started_at,
+         version = excluded.version,
+         guilds_json = excluded.guilds_json`,
+    )
+    .bind(ts, startedAt, version, JSON.stringify(guilds))
+    .run();
+  await db
+    .prepare(`INSERT OR REPLACE INTO bot_heartbeats (ts) VALUES (?)`)
+    .bind(ts)
+    .run();
+  await db.prepare(`DELETE FROM bot_heartbeats WHERE ts < ?`).bind(cutoff).run();
+  await db
+    .prepare(
+      `DELETE FROM bot_logs
+       WHERE created_at < ? OR id <= (SELECT MAX(id) FROM bot_logs) - ?`,
+    )
+    .bind(cutoff, MAX_LOG_ROWS)
+    .run();
+}
+
+export function startHeartbeat(client, db = defaultDb) {
+  const startedAt = new Date().toISOString();
+  const version = readVersion();
+  let inFlight = false;
+
+  const beat = async () => {
+    if (inFlight) return;
+    inFlight = true;
+    try {
+      await writeHeartbeat(db, {
+        guilds: client.guilds.cache.map((g) => ({ id: g.id, name: g.name })),
+        startedAt,
+        version,
+      });
+    } catch (err) {
+      console.warn("Heartbeat failed:", err.message);
+    } finally {
+      inFlight = false;
+    }
+  };
+
+  beat();
+  return setInterval(beat, HEARTBEAT_MS);
+}
+
+// Marks the async context of a log insert so its own warnings (e.g. D1 retry
+// notices) are not captured again, which would loop.
+const insideCapture = new AsyncLocalStorage();
+
+/** Mirror console.error / console.warn into bot_logs. Never throws. */
+export function installLogCapture(db = defaultDb, target = console) {
+  for (const level of ["error", "warn"]) {
+    const original = target[level].bind(target);
+    target[level] = (...args) => {
+      original(...args);
+      if (insideCapture.getStore()) return;
+      insideCapture.run(true, () => {
+        try {
+          const message = format(...args).slice(0, MAX_LOG_LEN);
+          db.prepare(
+            `INSERT INTO bot_logs (level, message, created_at) VALUES (?, ?, ?)`,
+          )
+            .bind(level, message, new Date().toISOString())
+            .run()
+            .catch(() => {});
+        } catch {
+          // Logging must never break the bot.
+        }
+      });
+    };
+  }
+}
