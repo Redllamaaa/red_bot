@@ -98,7 +98,7 @@ async function textChannel(client, channelId, label) {
 export async function sendBirthdayMessage(client, birthday) {
   const isDm = birthday.channel_id === DM_CHANNEL;
   const channel = isDm
-    ? await client.users.fetch(birthday.user_id)
+    ? await client.users.fetch(birthday.guild_id.split(":")[1]) // owner, from "dm:<userId>"
     : await textChannel(client, birthday.channel_id, "Birthday");
 
   const content = birthday.role_id

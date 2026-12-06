@@ -488,8 +488,8 @@ const destination = (i) => ({
   channelId: i.guild_id ? i.channel_id : DM_CHANNEL,
 });
 
-// Birthdays in the "dm" scope are private: bind DM_CHANNEL, then the caller's id.
-const ONLY_OWN_DM = "(guild_id != ? OR user_id = ?)";
+// DM birthdays are scoped per owner as "dm:<userId>"; discord.js DMs that owner on the day.
+const birthdayScope = (i) => i.guild_id ?? `${DM_CHANNEL}:${getUserId(i)}`;
 
 // Hides other people's DM reminders (bind DM_CHANNEL, then the caller's id).
 const NOT_OTHERS_DM = "(channel_id != ? OR created_by = ?)";
@@ -681,7 +681,7 @@ function formatBirthdayDate(month, day) {
 
 /** Anyone may manage their own birthday; managing someone else's needs MANAGE_BIRTHDAYS. */
 function birthdayPermissionError(interaction, targetUserId) {
-  if (targetUserId === getUserId(interaction)) return null;
+  if (!interaction.guild_id || targetUserId === getUserId(interaction)) return null;
   return checkPermission(
     interaction,
     "MANAGE_BIRTHDAYS",
@@ -705,10 +705,7 @@ export async function handleBirthdaySet(interaction) {
   }
 
   const isDm = !interaction.guild_id;
-  if (isDm && userId !== getUserId(interaction)) {
-    return { error: "In DMs you can only set your own birthday." };
-  }
-  const guildId = reminderScope(interaction.guild_id);
+  const guildId = birthdayScope(interaction);
   const channelId = isDm
     ? DM_CHANNEL
     : opts.channel || interaction.channel_id;
@@ -781,7 +778,7 @@ export async function handleBirthdayDelete(interaction) {
   const permissionError = birthdayPermissionError(interaction, userId);
   if (permissionError) return permissionError;
 
-  const guildId = reminderScope(interaction.guild_id);
+  const guildId = birthdayScope(interaction);
 
   const result = await db
     .prepare(
@@ -810,10 +807,9 @@ export async function handleBirthdayList(interaction) {
        FROM birthdays
        WHERE guild_id = ?
          AND enabled = 1
-         AND ${ONLY_OWN_DM}
        ORDER BY month ASC, day ASC`,
     )
-    .bind(reminderScope(interaction.guild_id), DM_CHANNEL, getUserId(interaction))
+    .bind(birthdayScope(interaction))
     .all();
 
   if (!results.length) {
@@ -836,9 +832,9 @@ export async function handleBirthdayList(interaction) {
 export async function handleBirthdayUpcoming(interaction) {
   const { results } = await db
     .prepare(
-      `SELECT user_id, month, day FROM birthdays WHERE guild_id = ? AND enabled = 1 AND ${ONLY_OWN_DM}`,
+      `SELECT user_id, month, day FROM birthdays WHERE guild_id = ? AND enabled = 1`,
     )
-    .bind(reminderScope(interaction.guild_id), DM_CHANNEL, getUserId(interaction))
+    .bind(birthdayScope(interaction))
     .all();
   if (!results.length) return { success: "No birthdays configured." };
 
