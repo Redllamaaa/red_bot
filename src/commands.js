@@ -342,7 +342,7 @@ export async function createCommandReminder({
 }
 
 export async function handleRemindCommand(interaction) {
-  const permissionError = checkPermission(
+  const permissionError = interaction.guild_id && checkPermission(
     interaction,
     "MANAGE_REMINDERS",
     "You don't have permission to create repeating reminders.",
@@ -357,15 +357,14 @@ export async function handleRemindCommand(interaction) {
   );
 
   const result = await createCommandReminder({
-    guildId: interaction.guild_id,
-    channelId: interaction.channel_id,
+    ...destination(interaction),
     userId,
     commandName: opts.command,
     every: opts.every,
     active: opts.active,
     timezone,
     title: opts.title,
-    role: opts.role,
+    role: interaction.guild_id ? opts.role : null,
   });
 
   return appendTimezoneHint(result, isExplicit, timezone);
@@ -380,13 +379,12 @@ export async function handleRemindOnce(interaction) {
   );
 
   const result = await createOnceReminder({
-    guildId: interaction.guild_id,
-    channelId: interaction.channel_id,
+    ...destination(interaction),
     userId,
     message: opts.message,
     time: opts.time,
     title: opts.title,
-    role: opts.role,
+    role: interaction.guild_id ? opts.role : null,
     snooze: opts.snooze === true,
     timezone,
   });
@@ -396,9 +394,6 @@ export async function handleRemindOnce(interaction) {
 
 /** `/remind me`: a one-off (`time`) or repeating (`every`) reminder delivered to DMs. */
 export async function handleRemindMe(interaction) {
-  if (!interaction.guild_id) {
-    return { error: "This command can only be used inside a server." };
-  }
   const opts = optionMap(interaction);
   if (Boolean(opts.time) === Boolean(opts.every)) {
     return { error: "Give either `time` (one-off) or `every` (repeating)." };
@@ -410,7 +405,7 @@ export async function handleRemindMe(interaction) {
     interaction.locale,
   );
   const base = {
-    guildId: interaction.guild_id,
+    guildId: reminderScope(interaction.guild_id),
     channelId: DM_CHANNEL,
     userId,
     message: opts.message,
@@ -425,7 +420,7 @@ export async function handleRemindMe(interaction) {
 }
 
 export async function handleRemindRepeat(interaction) {
-  const permissionError = checkPermission(
+  const permissionError = interaction.guild_id && checkPermission(
     interaction,
     "MANAGE_REMINDERS",
     "You don't have permission to create repeating reminders.",
@@ -440,15 +435,14 @@ export async function handleRemindRepeat(interaction) {
   );
 
   const result = await createRepeatingReminder({
-    guildId: interaction.guild_id,
-    channelId: interaction.channel_id,
+    ...destination(interaction),
     userId,
     message: opts.message,
     every: opts.every,
     active: opts.active,
     timezone,
     title: opts.title,
-    role: opts.role,
+    role: interaction.guild_id ? opts.role : null,
     snooze: opts.snooze === true,
   });
 
@@ -462,11 +456,10 @@ export async function handleRemindList(interaction) {
      FROM reminders WHERE guild_id = ? AND enabled = 1
        AND ${NOT_OTHERS_DM} ORDER BY rowid DESC LIMIT 20`,
     )
-    .bind(interaction.guild_id, DM_CHANNEL, getUserId(interaction))
+    .bind(reminderScope(interaction.guild_id), DM_CHANNEL, getUserId(interaction))
     .all();
 
-  if (!results.length)
-    return { success: "No active reminders in this server." };
+  if (!results.length) return { success: "No active reminders here." };
 
   const lines = results.map((r) => {
     const dm = r.channel_id === DM_CHANNEL ? " 📩 DM" : "";
@@ -486,6 +479,18 @@ export async function handleRemindList(interaction) {
   return { success: lines.join("\n") };
 }
 
+// In DMs there is no guild; DM reminders are stored under the "dm" scope.
+const reminderScope = (guildId) => guildId ?? DM_CHANNEL;
+
+// In a server: that server + the current channel. In a DM: the "dm" scope, delivered by DM.
+const destination = (i) => ({
+  guildId: reminderScope(i.guild_id),
+  channelId: i.guild_id ? i.channel_id : DM_CHANNEL,
+});
+
+// Birthdays in the "dm" scope are private: bind DM_CHANNEL, then the caller's id.
+const ONLY_OWN_DM = "(guild_id != ? OR user_id = ?)";
+
 // Hides other people's DM reminders (bind DM_CHANNEL, then the caller's id).
 const NOT_OTHERS_DM = "(channel_id != ? OR created_by = ?)";
 
@@ -499,7 +504,7 @@ async function findManageableReminder(interaction, idPrefix, action) {
        AND ${NOT_OTHERS_DM}`,
     )
     .bind(
-      interaction.guild_id,
+      reminderScope(interaction.guild_id),
       `${escapedPrefix}%`,
       DM_CHANNEL,
       getUserId(interaction),
@@ -576,7 +581,7 @@ export async function reminderIdChoices(guildId, typed, userId) {
        AND ${NOT_OTHERS_DM}
        ORDER BY rowid DESC LIMIT 25`,
     )
-    .bind(guildId, like, like, DM_CHANNEL, userId)
+    .bind(reminderScope(guildId), like, like, DM_CHANNEL, userId)
     .all();
   return results.map((r) => ({
     name: truncate(`${r.title} (${r.id.slice(0, 8)})`, 100),
@@ -699,15 +704,15 @@ export async function handleBirthdaySet(interaction) {
     };
   }
 
-  const guildId = interaction.guild_id;
-  const channelId = opts.channel || interaction.channel_id;
-  const roleId = opts.role || null;
-
-  if (!guildId) {
-    return {
-      error: "This command can only be used inside a server.",
-    };
+  const isDm = !interaction.guild_id;
+  if (isDm && userId !== getUserId(interaction)) {
+    return { error: "In DMs you can only set your own birthday." };
   }
+  const guildId = reminderScope(interaction.guild_id);
+  const channelId = isDm
+    ? DM_CHANNEL
+    : opts.channel || interaction.channel_id;
+  const roleId = (!isDm && opts.role) || null;
 
   if (!userId) {
     return {
@@ -776,13 +781,7 @@ export async function handleBirthdayDelete(interaction) {
   const permissionError = birthdayPermissionError(interaction, userId);
   if (permissionError) return permissionError;
 
-  const guildId = interaction.guild_id;
-
-  if (!guildId) {
-    return {
-      error: "This command can only be used inside a server.",
-    };
-  }
+  const guildId = reminderScope(interaction.guild_id);
 
   const result = await db
     .prepare(
@@ -805,23 +804,16 @@ export async function handleBirthdayDelete(interaction) {
 }
 
 export async function handleBirthdayList(interaction) {
-  const guildId = interaction.guild_id;
-
-  if (!guildId) {
-    return {
-      error: "This command can only be used inside a server.",
-    };
-  }
-
   const { results } = await db
     .prepare(
       `SELECT *
        FROM birthdays
        WHERE guild_id = ?
          AND enabled = 1
+         AND ${ONLY_OWN_DM}
        ORDER BY month ASC, day ASC`,
     )
-    .bind(guildId)
+    .bind(reminderScope(interaction.guild_id), DM_CHANNEL, getUserId(interaction))
     .all();
 
   if (!results.length) {
@@ -844,9 +836,9 @@ export async function handleBirthdayList(interaction) {
 export async function handleBirthdayUpcoming(interaction) {
   const { results } = await db
     .prepare(
-      `SELECT user_id, month, day FROM birthdays WHERE guild_id = ? AND enabled = 1`,
+      `SELECT user_id, month, day FROM birthdays WHERE guild_id = ? AND enabled = 1 AND ${ONLY_OWN_DM}`,
     )
-    .bind(interaction.guild_id)
+    .bind(reminderScope(interaction.guild_id), DM_CHANNEL, getUserId(interaction))
     .all();
   if (!results.length) return { success: "No birthdays configured." };
 

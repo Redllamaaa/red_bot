@@ -96,7 +96,10 @@ async function textChannel(client, channelId, label) {
 }
 
 export async function sendBirthdayMessage(client, birthday) {
-  const channel = await textChannel(client, birthday.channel_id, "Birthday");
+  const isDm = birthday.channel_id === DM_CHANNEL;
+  const channel = isDm
+    ? await client.users.fetch(birthday.user_id)
+    : await textChannel(client, birthday.channel_id, "Birthday");
 
   const content = birthday.role_id
     ? `<@&${birthday.role_id}> 🎂 Happy birthday <@${birthday.user_id}>!`
