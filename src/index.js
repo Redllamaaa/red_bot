@@ -644,6 +644,11 @@ client.on("interactionCreate", async (interaction) => {
     const handled = await dispatchCommand(interaction);
     if (!handled) return; // unknown command, silently ignore
   } catch (err) {
+    // 10062: the 3s ack window passed (lag/restart); nothing can be sent back.
+    if (err?.code === 10062) {
+      console.warn("Interaction expired before ack:", interaction.commandName);
+      return;
+    }
     console.error("Unhandled interaction error:", err);
 
     try {
