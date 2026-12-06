@@ -362,8 +362,9 @@ function buildCommands() {
             {
               type: 7, // CHANNEL
               name: "channel",
-              description: "Channel to send the birthday message in",
-              required: true,
+              description:
+                "Channel for the birthday message (default: this channel; DMs always use DM)",
+              required: false,
               channel_types: [0], // GUILD_TEXT
             },
             {
