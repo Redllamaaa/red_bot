@@ -599,7 +599,14 @@ export async function registerCommands({ applicationId, token } = {}) {
     );
   }
 
-  const commands = buildCommands();
+  // Everything except server-admin commands is usable anywhere (servers, bot DMs,
+  // other DMs/group DMs) and installable to a user account, not just a server.
+  const SERVER_ONLY = ["config", "clear", "reactionrole", "leavemessage"];
+  const commands = buildCommands().map((c) =>
+    c.contexts || SERVER_ONLY.includes(c.name)
+      ? c
+      : { ...c, contexts: [0, 1, 2], integration_types: [0, 1] },
+  );
 
   const res = await fetch(
     `https://discord.com/api/v10/applications/${APPLICATION_ID}/commands`,
