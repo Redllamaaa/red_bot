@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { installLogCapture, writeHeartbeat } from "../src/botStatus.js";
+import { installLogCapture, syncNames, writeHeartbeat } from "../src/botStatus.js";
 
 function fakeDb({ failRuns = false } = {}) {
   const calls = [];
@@ -86,4 +86,33 @@ test("warnings emitted while inserting are not captured again", async () => {
   target.error("boom");
   await new Promise((r) => setImmediate(r));
   assert.equal(db.calls, 1);
+});
+
+test("syncNames upserts guild, channel, role and user names", async () => {
+  const batches = [];
+  const db = {
+    prepare: () => ({ all: async () => ({ results: [{ id: "u1" }, { id: "gone" }] }) }),
+    batch: async (stmts) => batches.push(stmts),
+  };
+  const map = (items) => ({ values: () => items.values() });
+  const client = {
+    guilds: {
+      cache: new Map([
+        ["g1", { id: "g1", name: "Guild", channels: { cache: map([{ id: "c1", name: "general" }]) }, roles: { cache: map([{ id: "r1", name: "Mod" }]) } }],
+      ]),
+    },
+    users: {
+      fetch: async (id) => {
+        if (id === "gone") throw new Error("unknown user");
+        return { globalName: null, username: "alice" };
+      },
+    },
+  };
+
+  await syncNames(client, db);
+
+  assert.deepEqual(
+    batches.flat().map((s) => s.params),
+    [["guild", "g1", "Guild"], ["channel", "c1", "general"], ["role", "r1", "Mod"], ["user", "u1", "alice"]],
+  );
 });

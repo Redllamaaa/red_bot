@@ -24,6 +24,12 @@ const TABLES = [
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_bot_logs_created ON bot_logs (created_at)`,
+  `CREATE TABLE IF NOT EXISTS bot_names (
+    kind TEXT NOT NULL,
+    id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    PRIMARY KEY (kind, id)
+  )`,
 ];
 
 export async function ensureStatusTables(db = defaultDb) {
@@ -73,6 +79,40 @@ export async function writeHeartbeat(
     .run();
 }
 
+const NAMES_MS = 10 * 60_000;
+const NAMES_CHUNK = 50;
+
+/**
+ * Snapshot display names for the dashboard: servers, channels and roles from
+ * the cache, plus users the bot has data for. Rows are upserted, never
+ * deleted, so a removed channel keeps its last known name.
+ */
+export async function syncNames(client, db = defaultDb) {
+  const rows = [];
+  for (const g of client.guilds.cache.values()) {
+    rows.push(["guild", g.id, g.name]);
+    for (const c of g.channels.cache.values()) rows.push(["channel", c.id, c.name]);
+    for (const r of g.roles.cache.values()) rows.push(["role", r.id, r.name]);
+  }
+
+  const { results } = await db
+    .prepare(
+      `SELECT user_id AS id FROM birthdays UNION
+       SELECT user_id FROM user_settings UNION
+       SELECT created_by FROM reminders`,
+    )
+    .all();
+  for (const { id } of results) {
+    const user = await client.users.fetch(id).catch(() => null);
+    if (user) rows.push(["user", id, user.globalName ?? user.username]);
+  }
+
+  const sql = `INSERT OR REPLACE INTO bot_names (kind, id, name) VALUES (?, ?, ?)`;
+  for (let i = 0; i < rows.length; i += NAMES_CHUNK) {
+    await db.batch(rows.slice(i, i + NAMES_CHUNK).map((params) => ({ sql, params })));
+  }
+}
+
 export function startHeartbeat(client, db = defaultDb) {
   const startedAt = new Date().toISOString();
   const version = readVersion();
@@ -94,7 +134,12 @@ export function startHeartbeat(client, db = defaultDb) {
     }
   };
 
+  const names = () =>
+    syncNames(client, db).catch((err) => console.warn("Name sync failed:", err.message));
+
   beat();
+  names();
+  setInterval(names, NAMES_MS);
   return setInterval(beat, HEARTBEAT_MS);
 }
 

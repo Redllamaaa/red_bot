@@ -118,3 +118,11 @@ CREATE TABLE IF NOT EXISTS bot_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_bot_logs_created ON bot_logs (created_at);
+
+-- Display names for IDs, written by src/botStatus.js and read by the dashboard.
+CREATE TABLE IF NOT EXISTS bot_names (
+  kind TEXT NOT NULL,   -- 'guild' | 'channel' | 'role' | 'user'
+  id   TEXT NOT NULL,
+  name TEXT NOT NULL,
+  PRIMARY KEY (kind, id)
+);
