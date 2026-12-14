@@ -97,17 +97,29 @@ async function textChannel(client, channelId, label) {
 
 export async function sendBirthdayMessage(client, birthday) {
   const isDm = birthday.channel_id === DM_CHANNEL;
-  const channel = isDm
-    ? await client.users.fetch(birthday.guild_id.split(":")[1]) // owner, from "dm:<userId>"
-    : await textChannel(client, birthday.channel_id, "Birthday");
-
   const content = birthday.role_id
     ? `<@&${birthday.role_id}> 🎂 Happy birthday <@${birthday.user_id}>!`
     : `🎂 Happy birthday <@${birthday.user_id}>!`;
 
-  await channel.send({
-    content,
-  });
+  if (!isDm) {
+    const channel = await textChannel(client, birthday.channel_id, "Birthday");
+    return channel.send({ content });
+  }
+
+  // DM birthday: DM the owner (from "dm:<userId>"), plus the optional server channel.
+  // Only fail if every target failed, otherwise a retry would double-post the one that worked.
+  const targets = [
+    client.users.fetch(birthday.guild_id.split(":")[1]),
+    birthday.extra_channel_id &&
+      textChannel(client, birthday.extra_channel_id, "Birthday"),
+  ].filter(Boolean);
+  const results = await Promise.allSettled(
+    targets.map(async (t) => (await t).send({ content })),
+  );
+  results
+    .filter((r) => r.status === "rejected")
+    .forEach((r) => console.error(`Birthday ${birthday.id}:`, r.reason?.message));
+  if (results.every((r) => r.status === "rejected")) throw results[0].reason;
 }
 
 export async function clearMessages(channel, amount) {

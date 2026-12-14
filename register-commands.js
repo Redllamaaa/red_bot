@@ -379,6 +379,13 @@ function buildCommands() {
               description: "Role to mention with the birthday message",
               required: false,
             },
+            {
+              type: 3, // STRING
+              name: "also_post_in",
+              description:
+                "DM use: channel ID (any server the bot is in) to also post the birthday in",
+              required: false,
+            },
           ],
         },
 

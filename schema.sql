@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS birthdays (
     day INTEGER NOT NULL,
 
     role_id TEXT,
+    extra_channel_id TEXT, -- DM birthdays only: also post here
 
     enabled INTEGER NOT NULL DEFAULT 1,
     last_sent_year INTEGER,

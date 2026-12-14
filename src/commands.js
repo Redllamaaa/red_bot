@@ -710,6 +710,10 @@ export async function handleBirthdaySet(interaction) {
     ? DM_CHANNEL
     : opts.channel || interaction.channel_id;
   const roleId = (!isDm && opts.role) || null;
+  const extraChannelId = isDm ? opts.also_post_in?.trim() || null : null;
+  if (extraChannelId && !/^\d{15,25}$/.test(extraChannelId)) {
+    return { error: "`also_post_in` must be a numeric channel ID." };
+  }
 
   if (!userId) {
     return {
@@ -736,18 +740,20 @@ export async function handleBirthdaySet(interaction) {
         month,
         day,
         role_id,
+        extra_channel_id,
         enabled,
         last_sent_year,
         created_at,
         updated_at
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?)
       ON CONFLICT(guild_id, user_id)
       DO UPDATE SET
         channel_id = excluded.channel_id,
         month = excluded.month,
         day = excluded.day,
         role_id = excluded.role_id,
+        extra_channel_id = excluded.extra_channel_id,
         enabled = 1,
         updated_at = excluded.updated_at`,
     )
@@ -759,6 +765,7 @@ export async function handleBirthdaySet(interaction) {
       date.month,
       date.day,
       roleId,
+      extraChannelId,
       now,
       now,
     )
