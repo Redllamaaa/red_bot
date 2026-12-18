@@ -49,10 +49,10 @@ test("reminder delete: creator or manager may delete, others may not", async (t)
 
   const del = (user) =>
     handleRemindDelete({
-      guild_id: "g",
+      guildId: "g",
       user: { id: user },
       member: member("0", [], user),
-      data: { options: [{ name: "id", value: "r1" }] },
+      options: { data: [{ options: [{ name: "id", value: "r1" }] }] },
     });
 
   assert.ok((await del("42")).success, "creator");

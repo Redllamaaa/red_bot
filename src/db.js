@@ -19,9 +19,6 @@ function isTransientNetworkError(err) {
 
 async function queryD1(sql, params = []) {
   for (let attempt = 1; attempt <= D1_MAX_RETRIES; attempt++) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), D1_TIMEOUT_MS);
-
     try {
       const response = await fetch(
         `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/d1/database/${DATABASE_ID}/query`,
@@ -34,7 +31,7 @@ async function queryD1(sql, params = []) {
           body: JSON.stringify(
             Array.isArray(sql) ? { batch: sql } : { sql, params },
           ),
-          signal: controller.signal,
+          signal: AbortSignal.timeout(D1_TIMEOUT_MS),
         },
       );
 
@@ -62,7 +59,7 @@ async function queryD1(sql, params = []) {
 
       return Array.isArray(sql) ? data.result : data.result[0];
     } catch (err) {
-      const isTimeout = err.name === "AbortError";
+      const isTimeout = err.name === "TimeoutError";
       const isNetworkError = isTransientNetworkError(err);
       const isLastAttempt = attempt === D1_MAX_RETRIES;
 
@@ -93,8 +90,6 @@ async function queryD1(sql, params = []) {
       );
 
       await new Promise((resolve) => setTimeout(resolve, delay));
-    } finally {
-      clearTimeout(timeout);
     }
   }
 }

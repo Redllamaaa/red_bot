@@ -146,12 +146,7 @@ export async function sendLeaveMessage(client, channelId, member, template) {
 }
 
 export async function sendWelcomeMessage(client, channelId, member, template) {
-  const channel = await client.channels.fetch(channelId).catch(() => null);
-  if (!channel || !channel.isTextBased()) {
-    throw new Error(
-      `Welcome channel ${channelId} is missing or not text-based`,
-    );
-  }
+  const channel = await textChannel(client, channelId, "Welcome");
 
   // Admin-written text: only the new member can be pinged, never @everyone/roles.
   await channel.send({
