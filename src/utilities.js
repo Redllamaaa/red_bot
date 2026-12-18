@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 
-const pick = (list) => list[randomInt(list.length)];
+export const pick = (list) => list[randomInt(list.length)];
 
 /** `NdM` with optional +/- modifier, e.g. `d20`, `3d6+2`. */
 export function rollDice(input = "d6") {

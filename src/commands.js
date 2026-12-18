@@ -27,17 +27,11 @@ import {
   setGuildConfig,
 } from "./utils/guildSettings.js";
 
-/** Pulls named options out of a Discord interaction payload into a flat object. */
-function optionMap(interaction) {
-  const opts = interaction.data?.options || [];
-  const map = {};
-
-  for (const o of opts) {
-    map[o.name] = o.value;
-  }
-
-  return map;
-}
+/** The invoked subcommand's options as a flat { name: value } object. */
+const optionMap = (interaction) =>
+  Object.fromEntries(
+    (interaction.options.data[0]?.options ?? []).map((o) => [o.name, o.value]),
+  );
 
 /** Parses "3h", "45m", "1d" style durations into minutes. */
 function parseDuration(str) {
@@ -83,7 +77,14 @@ function parseActiveHours(str) {
   return { start, end };
 }
 
-function appendTimezoneHint(result, isExplicit, timezone) {
+/** Resolves the caller's timezone, runs `fn`, and nudges guessed-timezone users toward `/timezone set`. */
+async function withTimezone(interaction, fn) {
+  const userId = getUserId(interaction);
+  const { timezone, isExplicit } = await resolveUserTimezone(
+    userId,
+    interaction.locale,
+  );
+  const result = await fn({ userId, timezone });
   if (isExplicit || !result?.success) return result;
   return {
     ...result,
@@ -342,7 +343,7 @@ export async function createCommandReminder({
 }
 
 export async function handleRemindCommand(interaction) {
-  const permissionError = interaction.guild_id && checkPermission(
+  const permissionError = interaction.guildId && checkPermission(
     interaction,
     "MANAGE_REMINDERS",
     "You don't have permission to create repeating reminders.",
@@ -350,13 +351,8 @@ export async function handleRemindCommand(interaction) {
   if (permissionError) return permissionError;
 
   const opts = optionMap(interaction);
-  const userId = getUserId(interaction);
-  const { timezone, isExplicit } = await resolveUserTimezone(
-    userId,
-    interaction.locale,
-  );
-
-  const result = await createCommandReminder({
+  return withTimezone(interaction, ({ userId, timezone }) =>
+    createCommandReminder({
     ...destination(interaction),
     userId,
     commandName: opts.command,
@@ -364,89 +360,56 @@ export async function handleRemindCommand(interaction) {
     active: opts.active,
     timezone,
     title: opts.title,
-    role: interaction.guild_id ? opts.role : null,
-  });
-
-  return appendTimezoneHint(result, isExplicit, timezone);
-}
-
-export async function handleRemindOnce(interaction) {
-  const opts = optionMap(interaction);
-  const userId = getUserId(interaction);
-  const { timezone, isExplicit } = await resolveUserTimezone(
-    userId,
-    interaction.locale,
+    role: interaction.guildId ? opts.role : null,
+  }),
   );
-
-  const result = await createOnceReminder({
-    ...destination(interaction),
-    userId,
-    message: opts.message,
-    time: opts.time,
-    title: opts.title,
-    role: interaction.guild_id ? opts.role : null,
-    snooze: opts.snooze === true,
-    timezone,
-  });
-
-  return appendTimezoneHint(result, isExplicit, timezone);
 }
 
-/** `/remind me`: a one-off (`time`) or repeating (`every`) reminder delivered to DMs. */
-export async function handleRemindMe(interaction) {
+/** True if `when` is a recurring schedule ("every friday at 20", "3h", "random"), false for a one-off time. */
+const isRepeatingWhen = (when) =>
+  /^\s*random\s*$/i.test(when) ||
+  Boolean(parseNaturalSchedule(when) || parseDuration(when));
+
+/** `/remind add`: one command for one-off and repeating reminders; `when` decides which. */
+export async function handleRemindAdd(interaction) {
   const opts = optionMap(interaction);
-  if (Boolean(opts.time) === Boolean(opts.every)) {
-    return { error: "Give either `time` (one-off) or `every` (repeating)." };
+  const repeating = isRepeatingWhen(opts.when);
+  const toMe = opts.where === "me";
+
+  if (repeating && !toMe && interaction.guildId) {
+    const denied = checkPermission(
+      interaction,
+      "MANAGE_REMINDERS",
+      "Repeating reminders in a channel need the reminder-manager role. Set `where` to Just me (DM) for a personal one.",
+    );
+    if (denied) return denied;
+  }
+  if (!repeating && opts.active) {
+    return { error: "`active` only applies to repeating reminders." };
   }
 
-  const userId = getUserId(interaction);
-  const { timezone, isExplicit } = await resolveUserTimezone(
-    userId,
-    interaction.locale,
-  );
-  const base = {
-    guildId: reminderScope(interaction.guild_id),
-    channelId: DM_CHANNEL,
-    userId,
-    message: opts.message,
-    title: opts.title,
-    timezone,
-  };
-  const result = opts.time
-    ? await createOnceReminder({ ...base, time: opts.time })
-    : await createRepeatingReminder({ ...base, every: opts.every });
-
-  return appendTimezoneHint(result, isExplicit, timezone);
-}
-
-export async function handleRemindRepeat(interaction) {
-  const permissionError = interaction.guild_id && checkPermission(
-    interaction,
-    "MANAGE_REMINDERS",
-    "You don't have permission to create repeating reminders.",
-  );
-  if (permissionError) return permissionError;
-
-  const opts = optionMap(interaction);
-  const userId = getUserId(interaction);
-  const { timezone, isExplicit } = await resolveUserTimezone(
-    userId,
-    interaction.locale,
-  );
-
-  const result = await createRepeatingReminder({
-    ...destination(interaction),
-    userId,
-    message: opts.message,
-    every: opts.every,
-    active: opts.active,
-    timezone,
-    title: opts.title,
-    role: interaction.guild_id ? opts.role : null,
-    snooze: opts.snooze === true,
+  return withTimezone(interaction, async ({ userId, timezone }) => {
+    if (!repeating && !parseNaturalDateTime(opts.when, new Date(), timezone)) {
+      return {
+        error:
+          "Couldn't understand `when`. One-off: `in 2 hours`, `tomorrow at 9pm`. Repeating: `3h`, `every friday at 20`, `random`.",
+      };
+    }
+    const base = {
+      ...(toMe
+        ? { guildId: reminderScope(interaction.guildId), channelId: DM_CHANNEL }
+        : destination(interaction)),
+      userId,
+      message: opts.message,
+      title: opts.title,
+      role: interaction.guildId && !toMe ? opts.role : null,
+      snooze: opts.snooze === true,
+      timezone,
+    };
+    return repeating
+      ? createRepeatingReminder({ ...base, every: opts.when, active: opts.active })
+      : createOnceReminder({ ...base, time: opts.when });
   });
-
-  return appendTimezoneHint(result, isExplicit, timezone);
 }
 
 export async function handleRemindList(interaction) {
@@ -456,7 +419,7 @@ export async function handleRemindList(interaction) {
      FROM reminders WHERE guild_id = ? AND enabled = 1
        AND ${NOT_OTHERS_DM} ORDER BY rowid DESC LIMIT 20`,
     )
-    .bind(reminderScope(interaction.guild_id), DM_CHANNEL, getUserId(interaction))
+    .bind(reminderScope(interaction.guildId), DM_CHANNEL, getUserId(interaction))
     .all();
 
   if (!results.length) return { success: "No active reminders here." };
@@ -484,12 +447,12 @@ const reminderScope = (guildId) => guildId ?? DM_CHANNEL;
 
 // In a server: that server + the current channel. In a DM: the "dm" scope, delivered by DM.
 const destination = (i) => ({
-  guildId: reminderScope(i.guild_id),
-  channelId: i.guild_id ? i.channel_id : DM_CHANNEL,
+  guildId: reminderScope(i.guildId),
+  channelId: i.guildId ? i.channelId : DM_CHANNEL,
 });
 
 // DM birthdays are scoped per owner as "dm:<userId>"; discord.js DMs that owner on the day.
-const birthdayScope = (i) => i.guild_id ?? `${DM_CHANNEL}:${getUserId(i)}`;
+const birthdayScope = (i) => i.guildId ?? `${DM_CHANNEL}:${getUserId(i)}`;
 
 // Hides other people's DM reminders (bind DM_CHANNEL, then the caller's id).
 const NOT_OTHERS_DM = "(channel_id != ? OR created_by = ?)";
@@ -504,7 +467,7 @@ async function findManageableReminder(interaction, idPrefix, action) {
        AND ${NOT_OTHERS_DM}`,
     )
     .bind(
-      reminderScope(interaction.guild_id),
+      reminderScope(interaction.guildId),
       `${escapedPrefix}%`,
       DM_CHANNEL,
       getUserId(interaction),
@@ -590,7 +553,7 @@ export async function reminderIdChoices(guildId, typed, userId) {
 }
 
 export async function handleTimezoneCommand(interaction) {
-  const subcommand = interaction.data?.subcommand;
+  const subcommand = interaction.options.getSubcommand();
   const userId = getUserId(interaction);
 
   if (subcommand === "set") {
@@ -681,7 +644,7 @@ function formatBirthdayDate(month, day) {
 
 /** Anyone may manage their own birthday; managing someone else's needs MANAGE_BIRTHDAYS. */
 function birthdayPermissionError(interaction, targetUserId) {
-  if (!interaction.guild_id || targetUserId === getUserId(interaction)) return null;
+  if (!interaction.guildId || targetUserId === getUserId(interaction)) return null;
   return checkPermission(
     interaction,
     "MANAGE_BIRTHDAYS",
@@ -704,11 +667,11 @@ export async function handleBirthdaySet(interaction) {
     };
   }
 
-  const isDm = !interaction.guild_id;
+  const isDm = !interaction.guildId;
   const guildId = birthdayScope(interaction);
   const channelId = isDm
     ? DM_CHANNEL
-    : opts.channel || interaction.channel_id;
+    : opts.channel || interaction.channelId;
   const roleId = (!isDm && opts.role) || null;
   const extraChannelId = isDm ? opts.also_post_in?.trim() || null : null;
   if (extraChannelId && !/^\d{15,25}$/.test(extraChannelId)) {
@@ -869,80 +832,25 @@ export async function handleBirthdayUpcoming(interaction) {
   return { success: lines.join("\n") };
 }
 
-export async function handleBirthdayCommand(interaction) {
-  const subcommand = interaction.data?.subcommand;
-
-  switch (subcommand) {
-    case "set":
-      return handleBirthdaySet(interaction);
-
-    case "delete":
-      return handleBirthdayDelete(interaction);
-
-    case "list":
-      return handleBirthdayList(interaction);
-
-    case "upcoming":
-      return handleBirthdayUpcoming(interaction);
-
-    default:
-      return {
-        error: "Unknown birthday command.",
-      };
-  }
-}
-
-export async function handleLeaveMessageCommand(interaction) {
-  if (!isAdmin(interaction)) {
-    return { error: "You need Administrator permission to manage this." };
-  }
-
-  const subcommand = interaction.data?.subcommand;
-  const guildId = interaction.guild_id;
-
-  if (subcommand === "set") {
-    const opts = optionMap(interaction);
-    if (!opts.channel) return { error: "A channel is required." };
-    await setLeaveChannel(guildId, opts.channel);
-    return {
-      success: `Leave messages will now be sent in <#${opts.channel}>.`,
-    };
-  }
-
-  if (subcommand === "view") {
-    const channelId = await getLeaveChannel(guildId);
-    return channelId
-      ? { success: `Leave messages are currently sent in <#${channelId}>.` }
-      : { success: "No leave-message channel is configured." };
-  }
-
-  if (subcommand === "clear") {
-    await clearLeaveChannel(guildId);
-    return { success: "Leave messages are now disabled." };
-  }
-
-  return { error: "Unknown leavemessage command." };
-}
-
-/** `/config`: per-server manager role, leave text and welcome message (admins only). */
+/** `/config`: per-server manager role, leave channel/text and welcome message (admins only). */
 export async function handleConfigCommand(interaction) {
   if (!isAdmin(interaction)) {
     return { error: "You need Administrator permission to manage this." };
   }
-  const guildId = interaction.guild_id;
+  const guildId = interaction.guildId;
   if (!guildId) {
     return { error: "This command can only be used inside a server." };
   }
   const opts = optionMap(interaction);
 
-  switch (interaction.data?.subcommand) {
+  switch (interaction.options.getSubcommand()) {
     case "view": {
       const c = guildConfigCache.get(guildId) || {};
       const leaveChannel = await getLeaveChannel(guildId);
       return {
         success: [
           `**Manager role:** ${c.manager_role_id ? `<@&${c.manager_role_id}>` : "none (env roles / admins only)"}`,
-          `**Leave channel:** ${leaveChannel ? `<#${leaveChannel}>` : "off"} (set with \`/leavemessage\`)`,
+          `**Leave channel:** ${leaveChannel ? `<#${leaveChannel}>` : "off"} (set with \`/config leave_channel\`)`,
           `**Leave text:** ${c.leave_message || "default"}`,
           `**Welcome channel:** ${c.welcome_channel_id ? `<#${c.welcome_channel_id}>` : "off"}`,
           `**Welcome text:** ${c.welcome_message || DEFAULT_WELCOME}`,
@@ -956,6 +864,15 @@ export async function handleConfigCommand(interaction) {
         success: opts.role
           ? `<@&${opts.role}> can now manage reminders, birthdays and reaction roles.`
           : "Manager role cleared.",
+      };
+
+    case "leave_channel":
+      if (opts.channel) await setLeaveChannel(guildId, opts.channel);
+      else await clearLeaveChannel(guildId);
+      return {
+        success: opts.channel
+          ? `Leave messages will now be sent in <#${opts.channel}>.`
+          : "Leave messages are now disabled.",
       };
 
     case "leave_message":

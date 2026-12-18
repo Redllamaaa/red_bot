@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { db } from "../src/db.js";
 import { choose, eightBall, rollDice } from "../src/utilities.js";
-import { handleConfigCommand, handleRemindMe } from "../src/commands.js";
+import { handleConfigCommand, handleRemindAdd } from "../src/commands.js";
 import { sendReminderMessage } from "../src/discord.js";
 import { checkPermission, OWNER_ID } from "../src/utils/permissions.js";
 import {
@@ -11,6 +11,7 @@ import {
   setGuildConfig,
 } from "../src/utils/guildSettings.js";
 import { handleRemindModalSubmit } from "../src/contextRemind.js";
+import { timezoneChoices } from "../src/utils/timezone.js";
 
 function stubDb(t, rows = []) {
   const original = db.prepare;
@@ -30,13 +31,13 @@ function stubDb(t, rows = []) {
 }
 
 const call = (userId, options, extra = {}) => ({
-  guild_id: "g",
-  channel_id: "c",
+  guildId: "g",
+  channelId: "c",
   user: { id: userId },
   member: { user: { id: userId }, permissions: "0", roles: [] },
-  data: {
-    subcommand: extra.sub,
-    options: Object.entries(options).map(([name, value]) => ({ name, value })),
+  options: {
+    data: [{ name: extra.sub, options: Object.entries(options).map(([name, value]) => ({ name, value })) }],
+    getSubcommand: () => extra.sub,
   },
   ...extra,
 });
@@ -58,23 +59,27 @@ test("/choose needs 2-25 options and picks one of them", () => {
   assert.match(eightBall("will it?").success, /will it\?/);
 });
 
-test("/remind me stores a DM reminder and needs exactly one of time/every", async (t) => {
+test("/remind add: `when` picks one-off or repeating, `where: me` goes to DMs", async (t) => {
   const calls = stubDb(t);
-  assert.ok((await handleRemindMe(call("1", { message: "m" }))).error);
-  assert.ok(
-    (
-      await handleRemindMe(
-        call("1", { message: "m", time: "in 1 hour", every: "every day" }),
-      )
-    ).error,
-  );
-  assert.ok(
-    (await handleRemindMe(call("1", { message: "m", time: "in 1 hour" })))
-      .success,
-  );
-  const insert = calls.find((c) => /INSERT INTO reminders/.test(c.sql));
-  assert.equal(insert.params[2], "dm");
-  assert.equal(insert.params[3], "1");
+  const add = (opts) => handleRemindAdd(call("1", { message: "m", where: "me", ...opts }));
+  assert.ok((await add({ when: "whenever" })).error, "unparseable");
+  assert.ok((await add({ when: "in 1 hour", active: "8-20" })).error, "active on one-off");
+  assert.match((await add({ when: "in 1 hour" })).success, /One-off/);
+  assert.match((await add({ when: "every day" })).success, /Repeating/);
+  assert.match((await add({ when: "3h" })).success, /Repeating/);
+
+  const inserts = calls.filter((c) => /INSERT INTO reminders/.test(c.sql));
+  assert.equal(inserts.length, 3);
+  assert.ok(inserts.every((c) => c.params[2] === "dm" && c.params[3] === "1"));
+  assert.match(inserts[0].sql, /'once'/);
+  assert.match(inserts[1].sql, /'repeating'/);
+});
+
+test("/remind add: repeating in a channel needs the manager role, one-off does not", async (t) => {
+  stubDb(t);
+  const add = (opts) => handleRemindAdd(call("1", { message: "m", ...opts }));
+  assert.ok((await add({ when: "every day" })).error);
+  assert.ok((await add({ when: "in 1 hour" })).success);
 });
 
 test("DM reminders go to the creator, with no pings", async () => {
@@ -103,7 +108,7 @@ test("DM reminders go to the creator, with no pings", async () => {
 test("per-server manager role adds to, not replaces, existing access", async (t) => {
   stubDb(t);
   const withRole = (roleId, id = "9") => ({
-    guild_id: "g",
+    guildId: "g",
     user: { id },
     member: {
       user: { id },
@@ -160,4 +165,23 @@ test("remind-this-message modal creates a DM reminder with a jump link", async (
     "check this\nhttps://discord.com/channels/G/CH/MSG",
   );
   assert.match(replies[0].content, /DM/);
+});
+
+test("/config leave_channel sets, then clears when no channel is given", async (t) => {
+  const calls = stubDb(t);
+  const admin = (options) => {
+    const i = call("1", options, { sub: "leave_channel" });
+    i.member.permissions = "8";
+    return i;
+  };
+  assert.match((await handleConfigCommand(admin({ channel: "C1" }))).success, /<#C1>/);
+  assert.match((await handleConfigCommand(admin({}))).success, /disabled/);
+  assert.equal(calls.length, 2);
+});
+
+test("timezone autocomplete matches loosely and caps at 25", () => {
+  assert.deepEqual(timezoneChoices("new yo"), [
+    { name: "America/New_York", value: "America/New_York" },
+  ]);
+  assert.equal(timezoneChoices("").length, 25);
 });

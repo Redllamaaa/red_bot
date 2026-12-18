@@ -20,8 +20,8 @@ import { COLORS } from "./utils/constants.js";
 import { resolveUserTimezone } from "./utils/timezone.js";
 
 /**
- * Guided, button/modal-driven alternative to typing `/remind once`,
- * `/remind repeat`, or `/remind command` by hand. Entry point is the
+ * Guided, button/modal-driven alternative to typing `/remind add` or
+ * `/remind command` by hand. Entry point is the
  * `/remind menu` subcommand (wired up in index.js), which shows a type
  * picker; everything after that is component interactions routed here
  * from index.js based on customId prefix ("rw:").
@@ -317,7 +317,8 @@ export async function sendReminderTypeMenu(interaction) {
         title: "Create a Reminder",
         description:
           "Pick the kind of reminder you'd like to set up, and I'll walk you through the rest.\n\n" +
-          "-# Prefer typing it directly? Use `/remind once`, `/remind repeat`, or `/remind command`.",
+          "-# Prefer typing it directly? Use `/remind add` (or `/remind command`).\n" +
+          "-# Tip: right-click any message > Apps > **Remind me about this** to get a DM reminder.",
         color: COLORS.DEFAULT,
       },
     ],

@@ -60,7 +60,7 @@ export function checkPermission(interaction, permissionKey, message) {
 
   // Env-configured roles still work; a per-server manager role adds to them.
   const managerRole = guildConfigCache.get(
-    interaction.guild_id ?? interaction.guildId,
+    interaction.guildId,
   )?.manager_role_id;
 
   const allowed =

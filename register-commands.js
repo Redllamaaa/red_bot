@@ -1,68 +1,66 @@
-import { commandRegistry, commandChoices } from "./src/commandRegistry.js";
+import { ApplicationCommandOptionType as T } from "discord.js";
+import { commandChoices } from "./src/commandRegistry.js";
 
-// Human-friendly descriptions for each fun command.
-const FUN_COMMAND_DESCRIPTIONS = {
-  funfact: "Get a random fun fact",
-  pizzaidea: "Get a random pizza prank-call idea",
-  lifetruth: "Get a random life truth",
-  fox: "Get a random fox picture",
-  cat: "Get a random cat picture",
-  birb: "Get a random birb picture",
-  panda: "Get a random panda picture",
-  red_panda: "Get a random red panda picture",
-  raccoon: "Get a random raccoon picture",
-  koala: "Get a random koala picture",
-  kangaroo: "Get a random kangaroo picture",
-  whale: "Get a random whale picture",
-  dog: "Get a random dog picture",
-  bird: "Get a random bird picture",
-};
+const opt =
+  (type) =>
+  (name, description, required = false, extra) => ({
+    type,
+    name,
+    description,
+    required,
+    ...extra,
+  });
+const str = opt(T.String);
+const int = opt(T.Integer);
+const bool = opt(T.Boolean);
+const user = opt(T.User);
+const role = opt(T.Role);
+const channel = opt(T.Channel);
+const textChannel = (name, description, required) =>
+  channel(name, description, required, { channel_types: [0] });
+const sub = (name, description, options) => ({
+  type: T.Subcommand,
+  name,
+  description,
+  ...(options && { options }),
+});
+
+const SCHEDULE_HELP =
+  "e.g. 3h, every week, every friday at 20, or random (1-24h)";
+const every = str("every", SCHEDULE_HELP, true);
+const active = str("active", "Active hour window, e.g. 8-24 (blocks 12am-8am)");
+const snooze = bool("snooze", "Allow this reminder to be snoozed for 1 hour");
+const pingRole = role("role", "Role to ping (defaults to you if omitted)");
+const title = (fallback) => str("title", `Embed title (default: ${fallback})`);
+const reminderText = str("message", "Reminder text", true);
+const messageId = (description) => str("message_id", description, true);
 
 function buildCommands() {
-  // One slash command per entry in commandRegistry.
-  const funCommands = Object.keys(commandRegistry).map((name) => ({
-    name,
-    description: FUN_COMMAND_DESCRIPTIONS[name] || `Get a random ${name}`,
-  }));
-
   return [
-    ...funCommands,
+    {
+      name: "fun",
+      description: "Get something random: a fun fact, a fortune, an animal picture…",
+      options: [
+        str("kind", "What do you want?", true, { choices: commandChoices }),
+      ],
+    },
 
     {
       name: "roll",
       description: "Roll dice, e.g. d20 or 3d6+2",
-      options: [
-        {
-          type: 3,
-          name: "dice",
-          description: "NdM with optional +/- modifier (default d6)",
-          required: false,
-        },
-      ],
+      options: [str("dice", "NdM with optional +/- modifier (default d6)")],
     },
     {
       name: "choose",
       description: "Pick one option at random",
       options: [
-        {
-          type: 3,
-          name: "options",
-          description: "Options separated by commas, e.g. pizza, tacos",
-          required: true,
-        },
+        str("options", "Options separated by commas, e.g. pizza, tacos", true),
       ],
     },
     {
       name: "8ball",
       description: "Ask the magic 8-ball",
-      options: [
-        {
-          type: 3,
-          name: "question",
-          description: "Your yes/no question",
-          required: true,
-        },
-      ],
+      options: [str("question", "Your yes/no question", true)],
     },
 
     // Message context menu (right-click a message > Apps).
@@ -74,55 +72,25 @@ function buildCommands() {
       default_member_permissions: "8", // Administrator
       contexts: [0],
       options: [
-        { type: 1, name: "view", description: "Show the current settings" },
-        {
-          type: 1,
-          name: "manager_role",
-          description:
-            "Role that can manage reminders, birthdays and reaction roles",
-          options: [
-            {
-              type: 8, // ROLE
-              name: "role",
-              description: "Leave empty to clear",
-              required: false,
-            },
-          ],
-        },
-        {
-          type: 1,
-          name: "leave_message",
-          description: "Custom leave text ({name}, {server})",
-          options: [
-            {
-              type: 3,
-              name: "text",
-              description: "Leave empty to reset to the default",
-              required: false,
-            },
-          ],
-        },
-        {
-          type: 1,
-          name: "welcome",
-          description: "Welcome new members ({user}, {name}, {server})",
-          options: [
-            {
-              type: 7, // CHANNEL
-              name: "channel",
-              description: "Where to welcome them (leave empty to turn off)",
-              required: false,
-              channel_types: [0],
-            },
-            {
-              type: 3,
-              name: "message",
-              description:
-                "Welcome text (default: Welcome {user} to {server}!)",
-              required: false,
-            },
-          ],
-        },
+        sub("view", "Show the current settings"),
+        sub(
+          "manager_role",
+          "Role that can manage reminders, birthdays and reaction roles",
+          [role("role", "Leave empty to clear")],
+        ),
+        sub("leave_channel", "Where to announce members leaving", [
+          textChannel("channel", "Leave empty to turn leave messages off"),
+        ]),
+        sub("leave_message", "Custom leave text ({name}, {server})", [
+          str("text", "Leave empty to reset to the default"),
+        ]),
+        sub("welcome", "Welcome new members ({user}, {name}, {server})", [
+          textChannel(
+            "channel",
+            "Where to welcome them (leave empty to turn off)",
+          ),
+          str("message", "Welcome text (default: Welcome {user} to {server}!)"),
+        ]),
       ],
     },
 
@@ -130,216 +98,43 @@ function buildCommands() {
       name: "remind",
       description: "Manage reminders",
       options: [
-        {
-          type: 1, // SUB_COMMAND
-          name: "menu",
-          description:
-            "Open a guided menu to create a reminder step by step (good for new users)",
-        },
-
-        {
-          type: 1, // SUB_COMMAND
-          name: "once",
-          description: "Set a one-off reminder",
-          options: [
-            {
-              type: 3,
-              name: "message",
-              description: "Reminder text",
-              required: true,
-            },
-            {
-              type: 3,
-              name: "time",
-              description:
-                "When to fire, e.g. 2026-08-14T15:00:00Z or tomorrow at 9pm",
-              required: true,
-            },
-            {
-              type: 5,
-              name: "snooze",
-              description: "Allow this reminder to be snoozed for 1 hour",
-              required: false,
-            },
-            {
-              type: 3,
-              name: "title",
-              description: "Embed title (default: Reminder)",
-              required: false,
-            },
-            {
-              type: 8,
-              name: "role",
-              description: "Role to ping (defaults to you if omitted)",
-              required: false,
-            },
-          ],
-        },
-
-        {
-          type: 1,
-          name: "repeat",
-          description: "Set a recurring reminder",
-          options: [
-            {
-              type: 3,
-              name: "message",
-              description: "Reminder text",
-              required: true,
-            },
-            {
-              type: 3,
-              name: "every",
-              description:
-                "Schedule, e.g. random (1-24h), every week, every friday at 20, or 3h",
-              required: true,
-            },
-            {
-              type: 3,
-              name: "active",
-              description: "Active hour window, e.g. 8-24 (blocks 12am-8am)",
-              required: false,
-            },
-            {
-              type: 5,
-              name: "snooze",
-              description: "Allow this reminder to be snoozed for 1 hour",
-              required: false,
-            },
-            {
-              type: 3,
-              name: "title",
-              description: "Embed title (default: Reminder)",
-              required: false,
-            },
-            {
-              type: 8,
-              name: "role",
-              description: "Role to ping (defaults to you if omitted)",
-              required: false,
-            },
-          ],
-        },
-
-        {
-          type: 1,
-          name: "command",
-          description: "Run a registered command on a repeating schedule",
-          options: [
-            {
-              type: 3,
-              name: "command",
-              description: "Which command to run",
-              required: true,
-              choices: commandChoices,
-            },
-            {
-              type: 3,
-              name: "every",
-              description:
-                "Schedule, e.g. random (1-24h), every week, every friday at 20, or 3h",
-              required: true,
-            },
-            {
-              type: 3,
-              name: "active",
-              description: "Active hour window, e.g. 8-24 (blocks 12am-8am)",
-              required: false,
-            },
-            {
-              type: 3,
-              name: "title",
-              description: "Embed title (default: the command name)",
-              required: false,
-            },
-            {
-              type: 8,
-              name: "role",
-              description: "Role to ping (defaults to you if omitted)",
-              required: false,
-            },
-          ],
-        },
-
-        {
-          type: 1,
-          name: "me",
-          description: "Remind just you, by DM (give either time or every)",
-          options: [
-            {
-              type: 3,
-              name: "message",
-              description: "Reminder text",
-              required: true,
-            },
-            {
-              type: 3,
-              name: "time",
-              description: "One-off: when, e.g. in 2 hours or tomorrow at 9pm",
-              required: false,
-            },
-            {
-              type: 3,
-              name: "every",
-              description: "Repeating: e.g. every 3 hours, every monday",
-              required: false,
-            },
-            {
-              type: 3,
-              name: "title",
-              description: "Optional title",
-              required: false,
-            },
-          ],
-        },
-
-        {
-          type: 1,
-          name: "list",
-          description: "List active reminders in this server",
-        },
-
-        {
-          type: 1,
-          name: "delete",
-          description: "Delete a reminder by ID",
-          options: [
-            {
-              type: 3,
-              name: "id",
-              description: "Reminder to delete",
-              required: true,
-              autocomplete: true,
-            },
-          ],
-        },
-
-        {
-          type: 1,
-          name: "edit",
-          description: "Change a reminder's title or message",
-          options: [
-            {
-              type: 3,
-              name: "id",
-              description: "Reminder to edit",
-              required: true,
-              autocomplete: true,
-            },
-            {
-              type: 3,
-              name: "title",
-              description: "New title",
-              required: false,
-            },
-            {
-              type: 3,
-              name: "message",
-              description: "New message",
-              required: false,
-            },
-          ],
-        },
+        sub("menu", "Start here: guided step-by-step reminder setup"),
+        sub("add", "Add a reminder: one-off or repeating, depending on `when`", [
+          reminderText,
+          str(
+            "when",
+            "One-off: in 2 hours, tomorrow at 9pm. Repeating: 3h, every friday at 20, random",
+            true,
+          ),
+          str("where", "Where to send it (default: this channel)", false, {
+            choices: [
+              { name: "Just me (DM)", value: "me" },
+              { name: "This channel", value: "here" },
+            ],
+          }),
+          pingRole,
+          title("Reminder"),
+          snooze,
+          active,
+        ]),
+        sub("command", "Run a registered command on a repeating schedule", [
+          str("command", "Which command to run", true, {
+            choices: commandChoices,
+          }),
+          every,
+          active,
+          title("the command name"),
+          pingRole,
+        ]),
+        sub("list", "List active reminders in this server"),
+        sub("delete", "Delete a reminder by ID", [
+          str("id", "Reminder to delete", true, { autocomplete: true }),
+        ]),
+        sub("edit", "Change a reminder's title or message", [
+          str("id", "Reminder to edit", true, { autocomplete: true }),
+          str("title", "New title"),
+          str("message", "New message"),
+        ]),
       ],
     },
 
@@ -347,74 +142,32 @@ function buildCommands() {
       name: "birthday",
       description: "Manage birthday reminders",
       options: [
-        {
-          type: 1, // SUB_COMMAND
-          name: "set",
-          description:
-            "Set a birthday reminder (yours, or anyone's if you manage birthdays)",
-          options: [
-            {
-              type: 3, // STRING
-              name: "date",
-              description: "Birthday as DD/MM (18/08) or a month name (18 Aug)",
-              required: true,
-            },
-            {
-              type: 7, // CHANNEL
-              name: "channel",
-              description:
-                "Channel for the birthday message (default: this channel; DMs always use DM)",
-              required: false,
-              channel_types: [0], // GUILD_TEXT
-            },
-            {
-              type: 6, // USER
-              name: "user",
-              description: "Whose birthday this is (defaults to you)",
-              required: false,
-            },
-            {
-              type: 8, // ROLE
-              name: "role",
-              description: "Role to mention with the birthday message",
-              required: false,
-            },
-            {
-              type: 3, // STRING
-              name: "also_post_in",
-              description:
-                "DM use: channel ID (any server the bot is in) to also post the birthday in",
-              required: false,
-            },
+        sub(
+          "set",
+          "Set a birthday (yours, or anyone's if you manage birthdays)",
+          [
+            str(
+              "date",
+              "Birthday as DD/MM (18/08) or a month name (18 Aug)",
+              true,
+            ),
+            textChannel(
+              "channel",
+              "Where to post it (default: this channel)",
+            ),
+            user("user", "Whose birthday this is (defaults to you)"),
+            role("role", "Role to mention with the birthday message"),
+            str(
+              "also_post_in",
+              "Only in DMs: ID of a server channel to also post in",
+            ),
           ],
-        },
-
-        {
-          type: 1, // SUB_COMMAND
-          name: "delete",
-          description: "Delete a birthday reminder",
-          options: [
-            {
-              type: 6, // USER
-              name: "user",
-              description:
-                "Whose birthday reminder to delete (defaults to you)",
-              required: false,
-            },
-          ],
-        },
-
-        {
-          type: 1, // SUB_COMMAND
-          name: "list",
-          description: "List birthday reminders",
-        },
-
-        {
-          type: 1, // SUB_COMMAND
-          name: "upcoming",
-          description: "Show the next few birthdays",
-        },
+        ),
+        sub("delete", "Delete a birthday reminder", [
+          user("user", "Whose birthday reminder to delete (defaults to you)"),
+        ]),
+        sub("list", "List birthday reminders"),
+        sub("upcoming", "Show the next few birthdays"),
       ],
     },
 
@@ -422,30 +175,14 @@ function buildCommands() {
       name: "timezone",
       description: "Manage your personal timezone for reminders",
       options: [
-        {
-          type: 1,
-          name: "set",
-          description: "Set your IANA timezone, e.g. America/New_York",
-          options: [
-            {
-              type: 3,
-              name: "timezone",
-              description: "IANA timezone name, e.g. Europe/London",
-              required: true,
-            },
-          ],
-        },
-        {
-          type: 1,
-          name: "view",
-          description: "Show the timezone currently used for your reminders",
-        },
-        {
-          type: 1,
-          name: "clear",
-          description:
-            "Clear your saved timezone (falls back to a guess from your Discord locale)",
-        },
+        sub("set", "Set your timezone, e.g. America/New_York", [
+          str("timezone", "Start typing a city or region", true, { autocomplete: true }),
+        ]),
+        sub("view", "Show the timezone currently used for your reminders"),
+        sub(
+          "clear",
+          "Clear your saved timezone (falls back to a guess from your Discord locale)",
+        ),
       ],
     },
 
@@ -453,97 +190,27 @@ function buildCommands() {
       name: "reactionrole",
       description: "Set up self-assignable reaction roles",
       options: [
-        {
-          type: 1, // SUB_COMMAND
-          name: "post",
-          description: "Post a new reaction-role message",
-          options: [
-            {
-              type: 3,
-              name: "title",
-              description: "Embed title, e.g. 'What age are you?'",
-              required: true,
-            },
-            {
-              type: 3,
-              name: "description",
-              description: "Embed body text (optional)",
-              required: false,
-            },
-            {
-              type: 7, // CHANNEL
-              name: "channel",
-              description: "Channel to post in (defaults to this channel)",
-              required: false,
-              channel_types: [0], // GUILD_TEXT
-            },
-          ],
-        },
-        {
-          type: 1,
-          name: "add",
-          description: "Attach an emoji",
-          options: [
-            {
-              type: 3,
-              name: "message_id",
-              description:
-                "The reaction-role message's ID (from /reactionrole post)",
-              required: true,
-            },
-            {
-              type: 8,
-              name: "role",
-              description: "Role to give when someone reacts with this emoji",
-              required: true,
-            },
-            {
-              type: 3,
-              name: "group",
-              description:
-                "Exclusive group name (optional) - e.g. 'age'. Reacting to one option in a group removes the others.",
-              required: false,
-            },
-            {
-              type: 3,
-              name: "emoji",
-              description: "Emoji to use, e.g. 🧒 or <:custom:12345>",
-              required: false,
-            },
-          ],
-        },
-        {
-          type: 1,
-          name: "remove",
-          description: "Remove an emoji -> role mapping from a message",
-          options: [
-            {
-              type: 3,
-              name: "message_id",
-              description: "The reaction-role message's ID",
-              required: true,
-            },
-            {
-              type: 3,
-              name: "emoji",
-              description: "The emoji whose mapping should be removed",
-              required: false,
-            },
-          ],
-        },
-        {
-          type: 1,
-          name: "list",
-          description: "List the emoji -> role mappings on a message",
-          options: [
-            {
-              type: 3,
-              name: "message_id",
-              description: "The reaction-role message's ID",
-              required: true,
-            },
-          ],
-        },
+        sub("post", "Post a new reaction-role message", [
+          str("title", "Embed title, e.g. 'What age are you?'", true),
+          str("description", "Embed body text (optional)"),
+          textChannel("channel", "Channel to post in (defaults to this channel)"),
+        ]),
+        sub("add", "Attach an emoji", [
+          messageId("The reaction-role message's ID (from /reactionrole post)"),
+          role("role", "Role to give when someone reacts with this emoji", true),
+          str(
+            "group",
+            "Optional group, e.g. 'age': picking one emoji in a group removes the others",
+          ),
+          str("emoji", "Emoji to use, e.g. 🧒 or <:custom:12345>"),
+        ]),
+        sub("remove", "Remove an emoji -> role mapping from a message", [
+          messageId("The reaction-role message's ID"),
+          str("emoji", "The emoji whose mapping should be removed"),
+        ]),
+        sub("list", "List the emoji -> role mappings on a message", [
+          messageId("The reaction-role message's ID"),
+        ]),
       ],
     },
 
@@ -551,42 +218,10 @@ function buildCommands() {
       name: "clear",
       description: "Bulk delete recent messages in this channel",
       options: [
-        {
-          type: 4, // INTEGER
-          name: "amount",
-          description: "Number of messages to delete (2-100)",
-          required: true,
+        int("amount", "Number of messages to delete (2-100)", true, {
           min_value: 2,
           max_value: 100,
-        },
-      ],
-    },
-
-    {
-      name: "leavemessage",
-      description: "Configure where leave notifications are posted",
-      default_member_permissions: "8", // Administrator
-      options: [
-        {
-          type: 1,
-          name: "set",
-          description: "Set the channel for leave notifications",
-          options: [
-            {
-              type: 7,
-              name: "channel",
-              description: "Channel to post leave notifications in",
-              required: true,
-              channel_types: [0],
-            },
-          ],
-        },
-        {
-          type: 1,
-          name: "view",
-          description: "Show the current leave-notification channel",
-        },
-        { type: 1, name: "clear", description: "Disable leave notifications" },
+        }),
       ],
     },
   ];
@@ -609,7 +244,7 @@ export async function registerCommands({ applicationId, token } = {}) {
 
   // Everything except server-admin commands is usable anywhere (servers, bot DMs,
   // other DMs/group DMs) and installable to a user account, not just a server.
-  const SERVER_ONLY = ["config", "clear", "reactionrole", "leavemessage"];
+  const SERVER_ONLY = ["config", "clear", "reactionrole"];
   const commands = buildCommands().map((c) =>
     c.contexts || SERVER_ONLY.includes(c.name)
       ? c

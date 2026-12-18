@@ -4,6 +4,7 @@ import funfacts from "./data/funfacts.json" with { type: "json" };
 import pizzaideas from "./data/pizzaideas.json" with { type: "json" };
 import lifetruths from "./data/lifetruths.json" with { type: "json" };
 import thoughts from "./data/thoughts.json" with { type: "json" };
+import { pick } from "./utilities.js";
 
 // Text lists come from github.com/LakhindarPal/my-fun-api (MIT, see
 // data/LICENSE-my-fun-api); no network call, so they can't time out.
@@ -12,24 +13,19 @@ const FUN_API_TIMEOUT_MS = 8000;
 const MAX_ANIMAL_IMAGE_BYTES = 8 * 1024 * 1024;
 
 async function fetchJson(url, label) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), FUN_API_TIMEOUT_MS);
-
   try {
-    const res = await fetch(url, { signal: controller.signal });
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(FUN_API_TIMEOUT_MS),
+    });
     if (!res.ok) throw new Error(`${label} API returned ${res.status}`);
     return await res.json();
   } catch (err) {
-    if (err.name === "AbortError") {
+    if (err.name === "TimeoutError") {
       throw new Error(`${label} API timed out after ${FUN_API_TIMEOUT_MS}ms`);
     }
     throw err;
-  } finally {
-    clearTimeout(timeout);
   }
 }
-
-const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
 // Returns { text, image } instead of a plain string; runFunCommand knows
 // how to handle both shapes.
@@ -47,11 +43,9 @@ async function fetchAnimal(animal) {
     throw new Error(`${animal} API returned an unsupported image URL`);
   }
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), FUN_API_TIMEOUT_MS);
   try {
     const response = await fetch(imageUrl, {
-      signal: controller.signal,
+      signal: AbortSignal.timeout(FUN_API_TIMEOUT_MS),
       redirect: "error",
     });
     if (!response.ok) throw new Error(`${animal} image returned ${response.status}`);
@@ -75,35 +69,45 @@ async function fetchAnimal(animal) {
       image: { attachment, name: `animal.${extension}` },
     };
   } catch (err) {
-    if (err.name === "AbortError") throw new Error(`${animal} image timed out`);
+    if (err.name === "TimeoutError") throw new Error(`${animal} image timed out`);
     throw err;
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
-export const commandRegistry = {
-  compliment: () => pick(compliments),
-  fortune: () => pick(fortunes),
-  funfact: () => pick(funfacts),
-  pizzaidea: () => pick(pizzaideas),
-  lifetruth: () => pick(lifetruths),
-  thought: () => pick(thoughts),
-  fox: () => fetchAnimal("fox"),
-  cat: () => fetchAnimal("cat"),
-  birb: () => fetchAnimal("birb"),
-  panda: () => fetchAnimal("panda"),
-  red_panda: () => fetchAnimal("red_panda"),
-  raccoon: () => fetchAnimal("raccoon"),
-  koala: () => fetchAnimal("koala"),
-  kangaroo: () => fetchAnimal("kangaroo"),
-  whale: () => fetchAnimal("whale"),
-  dog: () => fetchAnimal("dog"),
-  bird: () => fetchAnimal("bird"),
+const text = (name, list, title) => [name, { run: () => pick(list), title }];
+
+const animal = (name) => {
+  const label = name.replace("_", " ");
+  const title = label.replace(/\b\w/g, (c) => c.toUpperCase());
+  return [
+    name,
+    {
+      run: () => fetchAnimal(name),
+      title: `Random ${title} Picture & Fact`,
+    },
+  ];
 };
 
+/** name -> { run, title }: the one place a fun command is defined. */
+export const funCommands = Object.fromEntries([
+  text("compliment", compliments, "Compliment"),
+  text("fortune", fortunes, "Fortune"),
+  text("funfact", funfacts, "Fun Fact"),
+  text("pizzaidea", pizzaideas, "Pizza Idea"),
+  text("lifetruth", lifetruths, "Life Truth"),
+  text("thought", thoughts, "Thought"),
+  ...[
+    "fox", "cat", "birb", "panda", "red_panda", "raccoon",
+    "koala", "kangaroo", "whale", "dog", "bird",
+  ].map(animal),
+]);
+
+export const commandRegistry = Object.fromEntries(
+  Object.entries(funCommands).map(([name, { run }]) => [name, run]),
+);
+
 export const commandChoices = Object.keys(commandRegistry).map((name) => ({
-  name,
+  name: name.replace("_", " "),
   value: name,
 }));
 

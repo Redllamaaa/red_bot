@@ -33,12 +33,16 @@ function stubDb(t, rows = []) {
 }
 
 const call = (userId, options) => ({
-  guild_id: "g",
-  channel_id: "c",
+  guildId: "g",
+  channelId: "c",
   user: { id: userId },
   member: { user: { id: userId }, permissions: "0", roles: [] },
-  data: {
-    options: Object.entries(options).map(([name, value]) => ({ name, value })),
+  options: {
+    data: [
+      {
+        options: Object.entries(options).map(([name, value]) => ({ name, value })),
+      },
+    ],
   },
 });
 

@@ -22,20 +22,20 @@ import {
   nextWindowStart,
   computeNextEligible,
 } from "./scheduling.js";
-import { commandRegistry, runFunCommand } from "./commandRegistry.js";
+import { funCommands, runFunCommand } from "./commandRegistry.js";
 import {
-  handleRemindOnce,
-  handleRemindRepeat,
+  handleRemindAdd,
   handleRemindList,
   handleRemindDelete,
   handleRemindEdit,
-  handleRemindMe,
   handleConfigCommand,
   reminderIdChoices,
   handleRemindCommand,
-  handleBirthdayCommand,
+  handleBirthdaySet,
+  handleBirthdayDelete,
+  handleBirthdayList,
+  handleBirthdayUpcoming,
   handleTimezoneCommand,
-  handleLeaveMessageCommand,
 } from "./commands.js";
 import {
   sendReminderTypeMenu,
@@ -51,6 +51,7 @@ import {
   handleReactionRoleAddEvent,
   handleReactionRoleRemoveEvent,
 } from "./reactionRoles.js";
+import { timezoneChoices } from "./utils/timezone.js";
 import { COLORS, EMBED_LIMITS } from "./utils/constants.js";
 import { truncate } from "./utils/utils.js";
 import { birthdayOccursOn, processBirthday } from "./birthdayProcessing.js";
@@ -82,23 +83,6 @@ const client = new Client({
   partials: [Partials.Message, Partials.Reaction, Partials.User],
 });
 
-// Convert discord.js Interaction to match commands.js expected format.
-function adaptInteraction(interaction, subcommandOverride) {
-  const subOption = interaction.options.data[0];
-
-  return {
-    guild_id: interaction.guildId,
-    channel_id: interaction.channelId,
-    user: interaction.user,
-    member: interaction.member,
-    locale: interaction.locale,
-    data: {
-      subcommand: subcommandOverride ?? subOption?.name,
-      options: subOption?.options || [],
-    },
-  };
-}
-
 function createEmbed({ title, description, color = COLORS.DEFAULT, image }) {
   return {
     embeds: [
@@ -121,7 +105,7 @@ function createEmbed({ title, description, color = COLORS.DEFAULT, image }) {
  * Each entry:
  *   - title: string, or (interaction) => string
  *   - color: embed color on success (defaults to COLORS.DEFAULT)
- *   - ephemeral: whether the reply should be ephemeral (defaults false)
+ *   - ephemeral: whether the reply should be ephemeral, or (interaction) => boolean (defaults false)
  *   - permission: optional (interaction) => string | null — return an
  *     error message to deny, or null/undefined to allow. Runs before defer.
  *   - run: (interaction) => Promise<{ success } | { error }>
@@ -146,77 +130,65 @@ const COMMAND_TABLE = {
     },
   },
 
-  "remind:once": {
+  "remind:add": {
     title: "Reminder Set",
-    run: (interaction) => handleRemindOnce(adaptInteraction(interaction)),
-  },
-  "remind:repeat": {
-    title: "Repeating Reminder Set",
-    run: (interaction) => handleRemindRepeat(adaptInteraction(interaction)),
+    ephemeral: (i) => i.options.getString("where") === "me",
+    run: handleRemindAdd,
   },
   "remind:command": {
     title: "Recurring Command Reminder Set",
-    run: (interaction) => handleRemindCommand(adaptInteraction(interaction)),
+    run: handleRemindCommand,
   },
   "remind:list": {
     title: "Active Reminders",
-    run: (interaction) => handleRemindList(adaptInteraction(interaction)),
+    run: handleRemindList,
   },
   "remind:delete": {
     title: "Reminder Deleted",
-    run: (interaction) => handleRemindDelete(adaptInteraction(interaction)),
+    run: handleRemindDelete,
   },
 
-  "remind:me": {
-    title: "DM Reminder Set",
-    ephemeral: true,
-    run: (interaction) => handleRemindMe(adaptInteraction(interaction)),
-  },
   "remind:edit": {
     title: "Reminder Updated",
-    run: (interaction) => handleRemindEdit(adaptInteraction(interaction)),
+    run: handleRemindEdit,
   },
 
   "birthday:set": {
     title: "Birthday Set",
-    run: (interaction) =>
-      handleBirthdayCommand(adaptInteraction(interaction, "set")),
+    run: handleBirthdaySet,
   },
   "birthday:delete": {
     title: "Birthday Deleted",
-    run: (interaction) =>
-      handleBirthdayCommand(adaptInteraction(interaction, "delete")),
+    run: handleBirthdayDelete,
   },
   "birthday:upcoming": {
     title: "Upcoming Birthdays",
-    run: (interaction) =>
-      handleBirthdayCommand(adaptInteraction(interaction, "upcoming")),
+    run: handleBirthdayUpcoming,
   },
   "birthday:list": {
     title: "Birthdays",
-    run: (interaction) =>
-      handleBirthdayCommand(adaptInteraction(interaction, "list")),
+    run: handleBirthdayList,
   },
 
   "reactionrole:post": {
     title: "Reaction-Role Message Posted",
     ephemeral: true,
-    run: (interaction) => handleReactionRolePost(interaction),
+    run: handleReactionRolePost,
   },
   "reactionrole:add": {
     title: "Reaction Role Added",
     ephemeral: true,
-    run: (interaction) => handleReactionRoleAdd(interaction),
+    run: handleReactionRoleAdd,
   },
   "reactionrole:remove": {
     title: "Reaction Role Removed",
     ephemeral: true,
-    run: (interaction) => handleReactionRoleRemove(interaction),
+    run: handleReactionRoleRemove,
   },
   "reactionrole:list": {
     title: "Reaction Roles",
     ephemeral: true,
-    run: (interaction) => handleReactionRoleList(interaction),
+    run: handleReactionRoleList,
   },
 
   roll: {
@@ -239,7 +211,6 @@ const COMMAND_TABLE = {
 const GROUP_HANDLERS = {
   config: handleConfigCommand,
   timezone: handleTimezoneCommand,
-  leavemessage: handleLeaveMessageCommand,
 };
 
 // Subcommand groups that share one handler: `/<group> <sub>` -> handler(adapted, sub).
@@ -252,49 +223,25 @@ for (const [group, subs] of Object.entries({
   config: [
     ["view", "Server Config", true],
     ["manager_role", "Manager Role", true],
+    ["leave_channel", "Leave Channel", true],
     ["leave_message", "Leave Text", true],
     ["welcome", "Welcome Message", true],
-  ],
-  leavemessage: [
-    ["set", "Leave Channel Set", true],
-    ["view", "Leave Channel", true],
-    ["clear", "Leave Messages Disabled", true],
   ],
 })) {
   for (const [sub, title, ephemeral] of subs) {
     COMMAND_TABLE[`${group}:${sub}`] = {
       title,
       ephemeral,
-      run: (interaction) =>
-        GROUP_HANDLERS[group](adaptInteraction(interaction, sub)),
+      run: GROUP_HANDLERS[group],
     };
   }
 }
 
 // Fun commands (compliment, fortune, ...) all share one shape, so they're
 // generated into the same table instead of hand-written one by one.
-const FUN_COMMAND_TITLES = {
-  compliment: "Compliment",
-  fortune: "Fortune",
-  funfact: "Fun Fact",
-  pizzaidea: "Pizza Idea",
-  lifetruth: "Life Truth",
-  thought: "Thought",
-  fox: "Random Fox Picture & Fact",
-  cat: "Random Cat Picture & Fact",
-  birb: "Random Birb Picture & Fact",
-  panda: "Random Panda Picture & Fact",
-  red_panda: "Random Red Panda Picture & Fact",
-  raccoon: "Random Raccoon Picture & Fact",
-  koala: "Random Koala Picture & Fact",
-  kangaroo: "Random Kangaroo Picture & Fact",
-  whale: "Random Whale Picture & Fact",
-  dog: "Random Dog Picture & Fact",
-  bird: "Random Bird Picture & Fact",
-};
-for (const name of Object.keys(commandRegistry)) {
+for (const [name, { title }] of Object.entries(funCommands)) {
   COMMAND_TABLE[name] = {
-    title: FUN_COMMAND_TITLES[name] || name,
+    title,
     color: COLORS.FUN,
     again: true,
     run: () => runFunCommand(name),
@@ -302,6 +249,10 @@ for (const name of Object.keys(commandRegistry)) {
 }
 
 function commandKeyFor(interaction) {
+  // `/fun <kind>`: the kind is the COMMAND_TABLE key (so "Another one" buttons keep working).
+  if (interaction.commandName === "fun") {
+    return interaction.options.getString("kind");
+  }
   const sub = interaction.options.getSubcommand(false);
   return sub ? `${interaction.commandName}:${sub}` : interaction.commandName;
 }
@@ -331,9 +282,11 @@ async function dispatchCommand(interaction, key = commandKeyFor(interaction)) {
     }
   }
 
-  await interaction.deferReply(
-    entry.ephemeral ? { flags: MessageFlags.Ephemeral } : {},
-  );
+  const ephemeral =
+    typeof entry.ephemeral === "function"
+      ? entry.ephemeral(interaction)
+      : entry.ephemeral;
+  await interaction.deferReply(ephemeral ? { flags: MessageFlags.Ephemeral } : {});
 
   let result;
   try {
@@ -426,7 +379,9 @@ client.on("interactionCreate", async (interaction) => {
   if (interaction.isAutocomplete()) {
     try {
       const { name, value } = interaction.options.getFocused(true);
-      if (name === "id") {
+      if (name === "timezone") {
+        await interaction.respond(timezoneChoices(value));
+      } else if (name === "id") {
         await interaction.respond(
           await reminderIdChoices(
             interaction.guildId,

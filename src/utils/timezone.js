@@ -51,6 +51,16 @@ export function isValidTimezone(tz) {
   }
 }
 
+const ZONES = [...new Set(["UTC", ...Intl.supportedValuesOf("timeZone")])];
+
+/** Autocomplete choices (max 25) for `/timezone set`: zones containing what was typed. */
+export function timezoneChoices(typed) {
+  const q = String(typed).trim().toLowerCase().replaceAll(" ", "_");
+  return ZONES.filter((z) => z.toLowerCase().includes(q))
+    .slice(0, 25)
+    .map((z) => ({ name: z, value: z }));
+}
+
 export function localeDefaultTimezone(locale) {
   return LOCALE_TIMEZONE_DEFAULTS[locale] || "UTC";
 }
