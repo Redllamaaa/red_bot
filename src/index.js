@@ -249,8 +249,8 @@ for (const [name, { title }] of Object.entries(funCommands)) {
 }
 
 function commandKeyFor(interaction) {
-  // `/fun <kind>`: the kind is the COMMAND_TABLE key (so "Another one" buttons keep working).
-  if (interaction.commandName === "fun") {
+  // `/fun <kind>` and `/animals <kind>`: the kind is the COMMAND_TABLE key (so "Another one" buttons keep working).
+  if (interaction.commandName === "fun" || interaction.commandName === "animals") {
     return interaction.options.getString("kind");
   }
   const sub = interaction.options.getSubcommand(false);
