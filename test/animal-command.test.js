@@ -52,3 +52,42 @@ test("text commands return a string without any network call", async (t) => {
     assert.ok(text.length > 0, name);
   }
 });
+
+function mockFoxFetch(t, { apiOk }) {
+  const originalFetch = globalThis.fetch;
+  const originalRandom = Math.random;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    Math.random = originalRandom;
+  });
+  Math.random = () => 0.1; // pick the randomfox image
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    url = String(url);
+    calls.push(url);
+    if (url.includes("some-random-api")) {
+      return apiOk
+        ? Response.json({ image: "https://images.example.net/a.jpg", fact: "Foxes bark." })
+        : new Response("", { status: 503 });
+    }
+    if (url.includes("randomfox.ca/floof")) {
+      return Response.json({ image: "https://randomfox.ca/images/1.jpg" });
+    }
+    return new Response(new Uint8Array([1]), {
+      headers: { "content-type": "image/jpeg", "content-length": "1" },
+    });
+  };
+  return calls;
+}
+
+test("fox keeps the fact from some-random-api and can use randomfox's image", async (t) => {
+  const calls = mockFoxFetch(t, { apiOk: true });
+  const result = await commandRegistry.fox();
+  assert.equal(result.text, "Foxes bark.");
+  assert.equal(calls.at(-1), "https://randomfox.ca/images/1.jpg");
+});
+
+test("fox still works with an emoji when some-random-api is down", async (t) => {
+  mockFoxFetch(t, { apiOk: false });
+  assert.equal((await commandRegistry.fox()).text, "🦊");
+});
