@@ -172,7 +172,7 @@ export function parseNaturalDateTime(
 
   const lower = text.toLowerCase();
   const inMatch =
-    /^in\s+(\d+)\s*(minute|minutes|min|m|hour|hours|hr|h|day|days|d|week|weeks|wk)$/i.exec(
+    /^(?:in\s+)?(\d+)\s*(minute|minutes|min|m|hour|hours|hr|h|day|days|d|week|weeks|wk)$/i.exec(
       lower,
     );
   if (inMatch) {

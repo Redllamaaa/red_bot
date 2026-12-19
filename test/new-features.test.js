@@ -185,3 +185,11 @@ test("timezone autocomplete matches loosely and caps at 25", () => {
   ]);
   assert.equal(timezoneChoices("").length, 25);
 });
+
+test("one-off time works without leading 'in'", async () => {
+  const { parseNaturalDateTime } = await import("../src/scheduling.js");
+  const now = new Date("2026-01-01T00:00:00Z");
+  const a = parseNaturalDateTime("8 minutes", now);
+  const b = parseNaturalDateTime("in 8 minutes", now);
+  assert.equal(a.getTime(), b.getTime());
+});
