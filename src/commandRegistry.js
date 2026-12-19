@@ -37,8 +37,32 @@ async function fetchAnimal(animal) {
   if (typeof data?.image !== "string" || typeof data?.fact !== "string") {
     throw new Error(`${animal} API returned an unexpected response shape`);
   }
+  return downloadImage(data.image, animal, data.fact);
+}
 
-  const imageUrl = new URL(data.image);
+// randomfox.ca only has images, so fox facts still come from some-random-api
+// and the picture is randomly from either site.
+async function fetchFox() {
+  const [api, alt] = await Promise.allSettled([
+    fetchJson("https://api.some-random-api.com/animal/fox", "fox"),
+    fetchJson("https://randomfox.ca/floof/", "fox").then((d) => d.image),
+  ]);
+  const data = api.status === "fulfilled" ? api.value : null;
+  const hasApi = typeof data?.image === "string" && typeof data?.fact === "string";
+  if (!hasApi && alt.status !== "fulfilled") {
+    throw new Error("both fox APIs failed");
+  }
+  // ponytail: if some-random-api is down we post the randomfox image with a 🦊 and no fact
+  const useAlt = alt.status === "fulfilled" && (!hasApi || Math.random() < 0.5);
+  return downloadImage(
+    useAlt ? alt.value : data.image,
+    "fox",
+    hasApi ? data.fact : "🦊",
+  );
+}
+
+async function downloadImage(url, animal, text) {
+  const imageUrl = new URL(url);
   if (imageUrl.protocol !== "https:" || imageUrl.username || imageUrl.password) {
     throw new Error(`${animal} API returned an unsupported image URL`);
   }
@@ -65,7 +89,7 @@ async function fetchAnimal(animal) {
       throw new Error(`${animal} image exceeded the size limit`);
     }
     return {
-      text: data.fact,
+      text,
       image: { attachment, name: `animal.${extension}` },
     };
   } catch (err) {
@@ -82,7 +106,7 @@ const animal = (name) => {
   return [
     name,
     {
-      run: () => fetchAnimal(name),
+      run: () => (name === "fox" ? fetchFox() : fetchAnimal(name)),
       title: `Random ${title} Picture & Fact`,
     },
   ];
