@@ -112,6 +112,11 @@ const animal = (name) => {
   ];
 };
 
+const ANIMALS = [
+  "fox", "cat", "birb", "panda", "red_panda", "raccoon",
+  "koala", "kangaroo", "whale", "dog", "bird",
+];
+
 /** name -> { run, title }: the one place a fun command is defined. */
 export const funCommands = Object.fromEntries([
   text("compliment", compliments, "Compliment"),
@@ -120,20 +125,21 @@ export const funCommands = Object.fromEntries([
   text("pizzaidea", pizzaideas, "Pizza Idea"),
   text("lifetruth", lifetruths, "Life Truth"),
   text("thought", thoughts, "Thought"),
-  ...[
-    "fox", "cat", "birb", "panda", "red_panda", "raccoon",
-    "koala", "kangaroo", "whale", "dog", "bird",
-  ].map(animal),
+  ...ANIMALS.map(animal),
 ]);
 
 export const commandRegistry = Object.fromEntries(
   Object.entries(funCommands).map(([name, { run }]) => [name, run]),
 );
 
-export const commandChoices = Object.keys(commandRegistry).map((name) => ({
-  name: name.replace("_", " "),
-  value: name,
-}));
+const toChoices = (names) =>
+  names.map((name) => ({ name: name.replace("_", " "), value: name }));
+
+export const commandChoices = toChoices(Object.keys(commandRegistry));
+export const animalChoices = toChoices(ANIMALS);
+export const funChoices = toChoices(
+  Object.keys(commandRegistry).filter((name) => !ANIMALS.includes(name)),
+);
 
 /**
  * Runs a fun command by name and normalizes the result to { success } or

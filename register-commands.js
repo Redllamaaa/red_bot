@@ -1,5 +1,5 @@
 import { ApplicationCommandOptionType as T } from "discord.js";
-import { commandChoices } from "./src/commandRegistry.js";
+import { animalChoices, commandChoices, funChoices } from "./src/commandRegistry.js";
 
 const opt =
   (type) =>
@@ -39,9 +39,16 @@ function buildCommands() {
   return [
     {
       name: "fun",
-      description: "Get something random: a fun fact, a fortune, an animal picture…",
+      description: "Get something random: a fun fact, a fortune, a pizza idea…",
       options: [
-        str("kind", "What do you want?", true, { choices: commandChoices }),
+        str("kind", "What do you want?", true, { choices: funChoices }),
+      ],
+    },
+    {
+      name: "animals",
+      description: "Get a random animal picture and fact",
+      options: [
+        str("kind", "Which animal?", true, { choices: animalChoices }),
       ],
     },
 
