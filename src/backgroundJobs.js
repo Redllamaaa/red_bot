@@ -6,6 +6,7 @@ import {
   nextWindowStart,
   computeNextEligible,
 } from "./scheduling.js";
+import { markTick, startStallWatchdog } from "./stallAlert.js";
 import { birthdayOccursOn, processBirthday } from "./birthdayProcessing.js";
 
 let client;
@@ -13,6 +14,7 @@ let client;
 /** Starts the polling loop that sends due reminders and birthdays. */
 export function startBackgroundJobs(discordClient) {
   client = discordClient;
+  startStallWatchdog(client);
   scheduleNextReminderCheck(0);
 }
 
@@ -34,6 +36,7 @@ function scheduleNextReminderCheck(delayMs) {
       console.error("Unhandled error in background processing:", err);
     } finally {
       reminderCheckInFlight = false;
+      markTick();
       scheduleNextReminderCheck(60000);
     }
   }, delayMs);
