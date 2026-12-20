@@ -7,3 +7,9 @@ export function truncate(str, maxLength) {
 export function fillTemplate(template, vars) {
   return template.replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
 }
+
+/** The invoked subcommand's options as a flat { name: value } object. */
+export const optionMap = (interaction) =>
+  Object.fromEntries(
+    (interaction.options.data[0]?.options ?? []).map((o) => [o.name, o.value]),
+  );

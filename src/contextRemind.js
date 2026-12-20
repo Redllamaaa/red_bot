@@ -5,7 +5,7 @@ import {
   TextInputBuilder,
   TextInputStyle,
 } from "discord.js";
-import { createOnceReminder } from "./commands.js";
+import { createOnceReminder } from "./reminderCommands.js";
 import { DM_CHANNEL } from "./utils/constants.js";
 import { resolveUserTimezone } from "./utils/timezone.js";
 

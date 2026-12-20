@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { db } from "../src/db.js";
 import { choose, eightBall, rollDice } from "../src/utilities.js";
-import { handleConfigCommand, handleRemindAdd } from "../src/commands.js";
+import { handleConfigCommand } from "../src/settingsCommands.js";
+import { handleRemindAdd } from "../src/reminderCommands.js";
 import { sendReminderMessage } from "../src/discord.js";
 import { checkPermission, OWNER_ID } from "../src/utils/permissions.js";
 import {

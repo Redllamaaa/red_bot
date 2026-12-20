@@ -14,7 +14,7 @@ import {
   createOnceReminder,
   createRepeatingReminder,
   createCommandReminder,
-} from "./commands.js";
+} from "./reminderCommands.js";
 import { checkPermission, getUserId } from "./utils/permissions.js";
 import { COLORS } from "./utils/constants.js";
 import { resolveUserTimezone } from "./utils/timezone.js";

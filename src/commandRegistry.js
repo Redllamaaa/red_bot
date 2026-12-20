@@ -143,7 +143,7 @@ export const funChoices = toChoices(
 
 /**
  * Runs a fun command by name and normalizes the result to { success } or
- * { error }. Both commands.js (interactive `/compliment` etc.) and
+ * { error }. Both dispatch.js (interactive `/compliment` etc.) and
  * discord.js (a repeating reminder configured to run a command) need this
  * exact "call it, catch it, log it, give the user a friendly message"
  * behavior — this is the one place that owns it.

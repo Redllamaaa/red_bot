@@ -1,6 +1,6 @@
 import { MessageFlags, Client, GatewayIntentBits, Partials } from "discord.js";
 import { sendLeaveMessage, sendWelcomeMessage } from "./discord.js";
-import { reminderIdChoices } from "./commands.js";
+import { reminderIdChoices } from "./reminderCommands.js";
 import {
   sendReminderTypeMenu,
   handleWizardButton,

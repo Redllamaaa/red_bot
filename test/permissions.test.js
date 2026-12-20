@@ -7,7 +7,7 @@ import {
   isAdmin,
   OWNER_ID,
 } from "../src/utils/permissions.js";
-import { handleRemindDelete } from "../src/commands.js";
+import { handleRemindDelete } from "../src/reminderCommands.js";
 
 const member = (permissions = "0", roles = [], id = "42") => ({
   user: { id },

@@ -3,15 +3,14 @@ import { db } from "./db.js";
 
 /** Handles a `reminder:snooze:<30m|1h>:<id>:<sentAtMs>` button click. */
 export async function handleSnoozeButton(interaction) {
+  const say = (content) =>
+    interaction.reply({ content, flags: MessageFlags.Ephemeral });
   const [, , duration, reminderId, sentAt] = interaction.customId.split(":");
   const snoozeMinutes =
     duration === "30m" ? 30 : duration === "1h" ? 60 : null;
 
   if (!snoozeMinutes || !/^\d{13}$/.test(sentAt || "")) {
-    await interaction.reply({
-      content: "Invalid snooze duration.",
-      flags: MessageFlags.Ephemeral,
-    });
+    await say("Invalid snooze duration.");
     return;
   }
 
@@ -26,39 +25,23 @@ export async function handleSnoozeButton(interaction) {
     const reminder = results[0];
 
     if (!reminder) {
-      await interaction.reply({
-        content: "That reminder no longer exists.",
-        flags: MessageFlags.Ephemeral,
-      });
+      await say("That reminder no longer exists.");
       return;
     }
     if (!reminder.enabled) {
-      await interaction.reply({
-        content: "That reminder is no longer active.",
-        flags: MessageFlags.Ephemeral,
-      });
+      await say("That reminder is no longer active.");
       return;
     }
     if (Date.parse(reminder.last_sent_at) !== Number(sentAt)) {
-      await interaction.reply({
-        content:
-          "That reminder has changed; use the latest reminder message to snooze it.",
-        flags: MessageFlags.Ephemeral,
-      });
+      await say("That reminder has changed; use the latest reminder message to snooze it.");
       return;
     }
     if (reminder.created_by !== interaction.user.id) {
-      await interaction.reply({
-        content: "Only the person who created this reminder can snooze it.",
-        flags: MessageFlags.Ephemeral,
-      });
+      await say("Only the person who created this reminder can snooze it.");
       return;
     }
     if (!reminder.snooze_enabled) {
-      await interaction.reply({
-        content: "Snoozing is disabled for this reminder.",
-        flags: MessageFlags.Ephemeral,
-      });
+      await say("Snoozing is disabled for this reminder.");
       return;
     }
 
@@ -84,27 +67,17 @@ export async function handleSnoozeButton(interaction) {
       .all();
 
     if (!updated.length) {
-      await interaction.reply({
-        content:
-          "That reminder has changed; use the latest reminder message to snooze it.",
-        flags: MessageFlags.Ephemeral,
-      });
+      await say("That reminder has changed; use the latest reminder message to snooze it.");
       return;
     }
 
-    await interaction.reply({
-      content: `⏰ Snoozed for ${snoozeMinutes} minutes, until <t:${Math.floor(
+    await say(`⏰ Snoozed for ${snoozeMinutes} minutes, until <t:${Math.floor(
         snoozedUntil.getTime() / 1000,
-      )}:t>.`,
-      flags: MessageFlags.Ephemeral,
-    });
+      )}:t>.`);
   } catch (err) {
     console.error("Failed to snooze reminder:", err);
     if (!interaction.replied && !interaction.deferred) {
-      await interaction.reply({
-        content: "Something went wrong while snoozing that reminder.",
-        flags: MessageFlags.Ephemeral,
-      });
+      await say("Something went wrong while snoozing that reminder.");
     }
   }
 }

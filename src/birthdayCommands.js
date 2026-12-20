@@ -1,8 +1,7 @@
 import { db } from "./db.js";
 import { DM_CHANNEL } from "./utils/constants.js";
-import { truncate } from "./utils/utils.js";
+import { optionMap, truncate } from "./utils/utils.js";
 import { checkPermission, getUserId } from "./utils/permissions.js";
-import { optionMap } from "./utils/options.js";
 
 // DM birthdays are scoped per owner as "dm:<userId>"; discord.js DMs that owner on the day.
 const birthdayScope = (i) => i.guildId ?? `${DM_CHANNEL}:${getUserId(i)}`;

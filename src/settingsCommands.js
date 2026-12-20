@@ -1,5 +1,5 @@
 import { DEFAULT_WELCOME } from "./utils/constants.js";
-import { truncate } from "./utils/utils.js";
+import { optionMap, truncate } from "./utils/utils.js";
 import { getUserId, isAdmin } from "./utils/permissions.js";
 import {
   resolveUserTimezone,
@@ -14,7 +14,6 @@ import {
   guildConfigCache,
   setGuildConfig,
 } from "./utils/guildSettings.js";
-import { optionMap } from "./utils/options.js";
 
 export async function handleTimezoneCommand(interaction) {
   const subcommand = interaction.options.getSubcommand();

@@ -1,11 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { db } from "../src/db.js";
-import {
-  parseBirthdayDate,
-  handleBirthdaySet,
-  handleRemindEdit,
-} from "../src/commands.js";
+import { parseBirthdayDate, handleBirthdaySet } from "../src/birthdayCommands.js";
+import { handleRemindEdit } from "../src/reminderCommands.js";
 
 test("birthday dates accept DD/MM and month names, reject nonsense", () => {
   const aug18 = { month: 8, day: 18 };

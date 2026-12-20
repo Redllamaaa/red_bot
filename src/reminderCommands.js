@@ -7,10 +7,9 @@ import {
   parseNaturalSchedule,
 } from "./scheduling.js";
 import { DM_CHANNEL, EMBED_LIMITS } from "./utils/constants.js";
-import { truncate } from "./utils/utils.js";
+import { optionMap, truncate } from "./utils/utils.js";
 import { checkPermission, getUserId } from "./utils/permissions.js";
 import { resolveUserTimezone } from "./utils/timezone.js";
-import { optionMap } from "./utils/options.js";
 
 /** Parses "3h", "45m", "1d" style durations into minutes. */
 function parseDuration(str) {

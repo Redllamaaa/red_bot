@@ -12,14 +12,15 @@ import {
   handleRemindList,
   handleRemindDelete,
   handleRemindEdit,
-  handleConfigCommand,
   handleRemindCommand,
+} from "./reminderCommands.js";
+import {
   handleBirthdaySet,
   handleBirthdayDelete,
   handleBirthdayList,
   handleBirthdayUpcoming,
-  handleTimezoneCommand,
-} from "./commands.js";
+} from "./birthdayCommands.js";
+import { handleConfigCommand, handleTimezoneCommand } from "./settingsCommands.js";
 import {
   handleReactionRolePost,
   handleReactionRoleAdd,
@@ -155,31 +156,26 @@ export const COMMAND_TABLE = {
   },
 };
 
-const GROUP_HANDLERS = {
-  config: handleConfigCommand,
-  timezone: handleTimezoneCommand,
-};
-
 // Subcommand groups that share one handler: `/<group> <sub>` -> handler(adapted, sub).
-for (const [group, subs] of Object.entries({
-  timezone: [
+for (const [handler, group, subs] of [
+  [handleTimezoneCommand, "timezone", [
     ["set", "Timezone Set", false],
     ["view", "Your Timezone", false],
     ["clear", "Timezone Cleared", false],
-  ],
-  config: [
+  ]],
+  [handleConfigCommand, "config", [
     ["view", "Server Config", true],
     ["manager_role", "Manager Role", true],
     ["leave_channel", "Leave Channel", true],
     ["leave_message", "Leave Text", true],
     ["welcome", "Welcome Message", true],
-  ],
-})) {
+  ]],
+]) {
   for (const [sub, title, ephemeral] of subs) {
     COMMAND_TABLE[`${group}:${sub}`] = {
       title,
       ephemeral,
-      run: GROUP_HANDLERS[group],
+      run: handler,
     };
   }
 }

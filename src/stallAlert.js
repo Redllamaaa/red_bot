@@ -4,8 +4,8 @@ export const STALL_MS = 5 * 60_000;
 const CHECK_MS = 60_000;
 
 let lastTickAt = Date.now();
-export const markTick = (now = Date.now()) => {
-  lastTickAt = now;
+export const markTick = () => {
+  lastTickAt = Date.now();
 };
 
 /** Pure state step: returns the DM to send (or null) and the new `alerted` flag. */
