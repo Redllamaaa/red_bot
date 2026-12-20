@@ -133,7 +133,7 @@ function buildCommands() {
           title("the command name"),
           pingRole,
         ]),
-        sub("list", "List active reminders in this server"),
+        sub("list", "List your active reminders (this server, or your DM reminders in a DM)"),
         sub("delete", "Delete a reminder by ID", [
           str("id", "Reminder to delete", true, { autocomplete: true }),
         ]),

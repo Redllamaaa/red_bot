@@ -392,16 +392,16 @@ export async function handleRemindAdd(interaction) {
 }
 
 export async function handleRemindList(interaction) {
+  const visible = visibleTo(interaction.guildId, getUserId(interaction));
   const { results } = await db
     .prepare(
       `SELECT id, created_by, channel_id, type, title, command_name, interval_minutes, schedule_text, fire_at, active_hours_start, active_hours_end, timezone
-     FROM reminders WHERE guild_id = ? AND enabled = 1
-       AND ${NOT_OTHERS_DM} ORDER BY rowid DESC LIMIT 20`,
+     FROM reminders WHERE enabled = 1 AND ${visible.sql} ORDER BY rowid DESC LIMIT 20`,
     )
-    .bind(reminderScope(interaction.guildId), DM_CHANNEL, getUserId(interaction))
+    .bind(...visible.params)
     .all();
 
-  if (!results.length) return { success: "No active reminders here." };
+  if (!results.length) return { success: "No active reminders found." };
 
   const lines = results.map((r) => {
     const dm = r.channel_id === DM_CHANNEL ? " 📩 DM" : "";
@@ -430,24 +430,27 @@ const destination = (i) => ({
   channelId: i.guildId ? i.channelId : DM_CHANNEL,
 });
 
-// Hides other people's DM reminders (bind DM_CHANNEL, then the caller's id).
-const NOT_OTHERS_DM = "(channel_id != ? OR created_by = ?)";
+// Which reminders the caller can see. In a server: that server's, minus other people's DM
+// reminders. In a DM: all of the caller's own DM reminders, including ones made from servers.
+const visibleTo = (guildId, userId) =>
+  guildId
+    ? {
+        sql: "guild_id = ? AND (channel_id != ? OR created_by = ?)",
+        params: [guildId, DM_CHANNEL, userId],
+      }
+    : { sql: "channel_id = ? AND created_by = ?", params: [DM_CHANNEL, userId] };
 
 /** Resolves an ID prefix to a reminder the caller may change: { reminder } or { error }. */
 async function findManageableReminder(interaction, idPrefix, action) {
   const escapedPrefix = String(idPrefix || "").replace(/[\\%_]/g, "\\$&");
 
+  const visible = visibleTo(interaction.guildId, getUserId(interaction));
   const { results } = await db
     .prepare(
-      `SELECT id, created_by FROM reminders WHERE guild_id = ? AND id LIKE ? ESCAPE '\\' AND enabled = 1
-       AND ${NOT_OTHERS_DM}`,
+      `SELECT id, created_by FROM reminders WHERE id LIKE ? ESCAPE '\\' AND enabled = 1
+       AND ${visible.sql}`,
     )
-    .bind(
-      reminderScope(interaction.guildId),
-      `${escapedPrefix}%`,
-      DM_CHANNEL,
-      getUserId(interaction),
-    )
+    .bind(`${escapedPrefix}%`, ...visible.params)
     .all();
 
   if (!results.length)
@@ -513,14 +516,15 @@ export async function handleRemindEdit(interaction) {
 /** Autocomplete choices for the reminder `id` option: matches ID prefix or title. */
 export async function reminderIdChoices(guildId, typed, userId) {
   const like = `%${String(typed || "").replace(/[\\%_]/g, "\\$&")}%`;
+  const visible = visibleTo(guildId, userId);
   const { results } = await db
     .prepare(
       `SELECT id, title FROM reminders
-       WHERE guild_id = ? AND enabled = 1 AND (id LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')
-       AND ${NOT_OTHERS_DM}
+       WHERE enabled = 1 AND (id LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')
+       AND ${visible.sql}
        ORDER BY rowid DESC LIMIT 25`,
     )
-    .bind(reminderScope(guildId), like, like, DM_CHANNEL, userId)
+    .bind(like, like, ...visible.params)
     .all();
   return results.map((r) => ({
     name: truncate(`${r.title} (${r.id.slice(0, 8)})`, 100),
