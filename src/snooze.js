@@ -3,18 +3,20 @@ import { db } from "./db.js";
 
 /** Handles a `reminder:snooze:<30m|1h>:<id>:<sentAtMs>` button click. */
 export async function handleSnoozeButton(interaction) {
-  const say = (content) =>
-    interaction.reply({ content, flags: MessageFlags.Ephemeral });
+  // Two D1 round-trips can outlast Discord's 3s ack window, so ack first.
+  const say = (content) => interaction.editReply({ content });
   const [, , duration, reminderId, sentAt] = interaction.customId.split(":");
   const snoozeMinutes =
     duration === "30m" ? 30 : duration === "1h" ? 60 : null;
 
-  if (!snoozeMinutes || !/^\d{13}$/.test(sentAt || "")) {
-    await say("Invalid snooze duration.");
-    return;
-  }
-
   try {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+    if (!snoozeMinutes || !/^\d{13}$/.test(sentAt || "")) {
+      await say("Invalid snooze duration.");
+      return;
+    }
+
     const { results } = await db
       .prepare(
         `SELECT id, created_by, last_sent_at, next_eligible_at, snooze_enabled, enabled FROM reminders WHERE id = ?`,
@@ -76,8 +78,9 @@ export async function handleSnoozeButton(interaction) {
       )}:t>.`);
   } catch (err) {
     console.error("Failed to snooze reminder:", err);
-    if (!interaction.replied && !interaction.deferred) {
-      await say("Something went wrong while snoozing that reminder.");
+    // The failure may be the reply itself (e.g. an expired interaction), so don't let this throw.
+    if (interaction.deferred) {
+      await say("Something went wrong while snoozing that reminder.").catch(() => {});
     }
   }
 }

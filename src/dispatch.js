@@ -156,7 +156,7 @@ export const COMMAND_TABLE = {
   },
 };
 
-// Subcommand groups that share one handler: `/<group> <sub>` -> handler(adapted, sub).
+// Subcommand groups that share one handler: `/<group> <sub>` -> handler(interaction).
 for (const [handler, group, subs] of [
   [handleTimezoneCommand, "timezone", [
     ["set", "Timezone Set", false],

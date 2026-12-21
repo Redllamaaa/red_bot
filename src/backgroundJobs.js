@@ -170,7 +170,12 @@ async function processReminder(reminder, now, claimToken) {
     } else {
       await sendReminderMessage(
         client,
-        { ...reminder, last_sent_at: now.toISOString() },
+        {
+          ...reminder,
+          last_sent_at: now.toISOString(),
+          // A once-reminder that already fired is deleted after this send, so no snooze buttons.
+          ...(reminder.type === "once" && reminder.last_sent_at ? { snooze_enabled: 0 } : {}),
+        },
         reminderNonce(reminder.id, dueAt),
       );
       lastSentAt = now.toISOString();

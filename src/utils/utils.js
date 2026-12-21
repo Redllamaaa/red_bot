@@ -8,7 +8,10 @@ export function fillTemplate(template, vars) {
   return template.replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
 }
 
-/** The invoked subcommand's options as a flat { name: value } object. */
+/**
+ * The invoked subcommand's options as a flat { name: value } object.
+ * Subcommand interactions only: top-level options and subcommand groups aren't read.
+ */
 export const optionMap = (interaction) =>
   Object.fromEntries(
     (interaction.options.data[0]?.options ?? []).map((o) => [o.name, o.value]),

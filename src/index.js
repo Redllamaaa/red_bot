@@ -114,7 +114,11 @@ client.on("interactionCreate", async (interaction) => {
     }
 
     if (interaction.customId.startsWith("reminder:snooze:")) {
-      await handleSnoozeButton(interaction);
+      try {
+        await handleSnoozeButton(interaction);
+      } catch (err) {
+        console.error("Snooze button error:", err);
+      }
     }
     return;
   }
