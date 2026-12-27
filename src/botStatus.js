@@ -28,12 +28,19 @@ const TABLES = [
     kind TEXT NOT NULL,
     id TEXT NOT NULL,
     name TEXT NOT NULL,
+    guild_id TEXT,
     PRIMARY KEY (kind, id)
   )`,
 ];
 
 export async function ensureStatusTables(db = defaultDb) {
   for (const sql of TABLES) await db.prepare(sql).run();
+  // Tables created before guild_id existed. Checked first because db.js retries
+  // a failing ALTER and would delay every boot.
+  const { results } = await db.prepare(`PRAGMA table_info(bot_names)`).all();
+  if (!results.some((c) => c.name === "guild_id")) {
+    await db.prepare(`ALTER TABLE bot_names ADD COLUMN guild_id TEXT`).run();
+  }
 }
 
 export function readVersion() {
@@ -90,9 +97,9 @@ const NAMES_CHUNK = 50;
 export async function syncNames(client, db = defaultDb) {
   const rows = [];
   for (const g of client.guilds.cache.values()) {
-    rows.push(["guild", g.id, g.name]);
-    for (const c of g.channels.cache.values()) rows.push(["channel", c.id, c.name]);
-    for (const r of g.roles.cache.values()) rows.push(["role", r.id, r.name]);
+    rows.push(["guild", g.id, g.name, g.id]);
+    for (const c of g.channels.cache.values()) rows.push(["channel", c.id, c.name, g.id]);
+    for (const r of g.roles.cache.values()) rows.push(["role", r.id, r.name, g.id]);
   }
 
   const { results } = await db
@@ -104,10 +111,10 @@ export async function syncNames(client, db = defaultDb) {
     .all();
   for (const { id } of results) {
     const user = await client.users.fetch(id).catch(() => null);
-    if (user) rows.push(["user", id, user.globalName ?? user.username]);
+    if (user) rows.push(["user", id, user.globalName ?? user.username, null]);
   }
 
-  const sql = `INSERT OR REPLACE INTO bot_names (kind, id, name) VALUES (?, ?, ?)`;
+  const sql = `INSERT OR REPLACE INTO bot_names (kind, id, name, guild_id) VALUES (?, ?, ?, ?)`;
   for (let i = 0; i < rows.length; i += NAMES_CHUNK) {
     await db.batch(rows.slice(i, i + NAMES_CHUNK).map((params) => ({ sql, params })));
   }

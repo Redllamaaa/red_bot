@@ -125,5 +125,6 @@ CREATE TABLE IF NOT EXISTS bot_names (
   kind TEXT NOT NULL,   -- 'guild' | 'channel' | 'role' | 'user'
   id   TEXT NOT NULL,
   name TEXT NOT NULL,
+  guild_id TEXT,        -- owning server; NULL for users
   PRIMARY KEY (kind, id)
 );

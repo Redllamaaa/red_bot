@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { installLogCapture, syncNames, writeHeartbeat } from "../src/botStatus.js";
+import { ensureStatusTables, installLogCapture, syncNames, writeHeartbeat } from "../src/botStatus.js";
 
 function fakeDb({ failRuns = false } = {}) {
   const calls = [];
@@ -99,6 +99,7 @@ test("syncNames upserts guild, channel, role and user names", async () => {
     guilds: {
       cache: new Map([
         ["g1", { id: "g1", name: "Guild", channels: { cache: map([{ id: "c1", name: "general" }]) }, roles: { cache: map([{ id: "r1", name: "Mod" }]) } }],
+        ["g2", { id: "g2", name: "Other", channels: { cache: map([{ id: "c2", name: "general" }]) }, roles: { cache: map([]) } }],
       ]),
     },
     users: {
@@ -113,6 +114,27 @@ test("syncNames upserts guild, channel, role and user names", async () => {
 
   assert.deepEqual(
     batches.flat().map((s) => s.params),
-    [["guild", "g1", "Guild"], ["channel", "c1", "general"], ["role", "r1", "Mod"], ["user", "u1", "alice"]],
+    [
+      ["guild", "g1", "Guild", "g1"],
+      ["channel", "c1", "general", "g1"],
+      ["role", "r1", "Mod", "g1"],
+      ["guild", "g2", "Other", "g2"],
+      ["channel", "c2", "general", "g2"],
+      ["user", "u1", "alice", null],
+    ],
   );
+});
+
+test("ensureStatusTables adds bot_names.guild_id only when it is missing", async () => {
+  for (const [columns, alters] of [[["kind"], 1], [["kind", "guild_id"], 0]]) {
+    const ran = [];
+    const db = {
+      prepare: (sql) => ({
+        run: async () => ran.push(sql),
+        all: async () => ({ results: columns.map((name) => ({ name })) }),
+      }),
+    };
+    await ensureStatusTables(db);
+    assert.equal(ran.filter((s) => s.startsWith("ALTER")).length, alters);
+  }
 });
