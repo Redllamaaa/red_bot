@@ -12,6 +12,7 @@ const CRASH_STAMP = "/tmp/red-bot-crash-alert"; // survives docker restarting th
 
 export function redact(text) {
   return text
+    .slice(0, 10_000) // the patterns are slow on huge text
     .replace(/https:\/\/\S*\/api\/webhooks\/\S+/gi, "[webhook]")
     .replace(/(https?:\/\/[^\s?#]+)[?#]\S*/gi, "$1")
     .replace(/\bBearer\s+\S+/gi, "[token]")
@@ -21,6 +22,12 @@ export function redact(text) {
     .replace(/[\w-]{32,}/g, "[secret]")
     .slice(0, 1500);
 }
+
+// Not util.format for errors: it would print discord.js's requestBody, which holds people's messages.
+const describe = (value) =>
+  value instanceof Error
+    ? `${value.stack ?? value.message}${value.cause ? `\nCause: ${value.cause.message ?? value.cause}` : ""}`
+    : format(value);
 
 /** The first of an error posts, its 10th within 10 minutes pings, the rest are dropped. */
 export function createGrouper(now = Date.now) {
@@ -71,7 +78,7 @@ export function installAlerts(target = console, send = postAlert) {
     if (sending.getStore()) return;
     sending.run(true, async () => {
       try {
-        const text = format(...args);
+        const text = args.map(describe).join(" ");
         const action = group(text);
         if (action === "skip") return;
         const title = text.split("\n")[0];
@@ -87,10 +94,16 @@ export function installAlerts(target = console, send = postAlert) {
   };
 }
 
+let reporting; // the process stays alive while reporting, so more errors can arrive; they share the one report
+
 /** Logs a fatal error and reports it; await this before process.exit. Pings at most once per 10 minutes, even in a restart loop. Never throws. */
-export async function reportCrash(title, err, { send = postAlert, stampPath = CRASH_STAMP, now = Date.now() } = {}) {
+export function reportCrash(title, err, options) {
+  sending.run(true, () => console.error(`${title}:`, err)); // logged, but not sent a second time
+  return (reporting ??= sendCrash(title, err, options).finally(() => (reporting = undefined)));
+}
+
+async function sendCrash(title, err, { send = postAlert, stampPath = CRASH_STAMP, now = Date.now() } = {}) {
   try {
-    sending.run(true, () => console.error(`${title}:`, err)); // logged, but not sent a second time
     let last = -Infinity;
     try {
       last = Number(readFileSync(stampPath, "utf8"));
@@ -98,7 +111,7 @@ export async function reportCrash(title, err, { send = postAlert, stampPath = CR
       // No crash reported yet.
     }
     if (now - last < WINDOW_MS) return;
-    if (await send({ title, text: format(err), ping: true })) writeFileSync(stampPath, String(now));
+    if (await send({ title, text: describe(err), ping: true })) writeFileSync(stampPath, String(now));
   } catch {
     // Nothing more can be done while exiting.
   }

@@ -59,3 +59,33 @@ test("a crash that couldn't be reported is tried again after the restart, and ne
   await reportCrash("Crashed", new Error("x"), { send: async (a) => sent.push(a), stampPath, now: 2 * MIN });
   assert.equal(sent.length, 1);
 });
+
+test("a failed Discord request never includes the message it was sending", async () => {
+  const sent = [];
+  const target = { error: () => {} };
+  installAlerts(target, async (a) => sent.push(a));
+  const err = Object.assign(new Error("Missing Access", { cause: new Error("why") }), {
+    requestBody: { json: { content: "Sam private reminder" } },
+  });
+  target.error("Failed:", err);
+  await new Promise((r) => setImmediate(r));
+  assert.match(sent[0].text, /Missing Access/);
+  assert.match(sent[0].text, /why/);
+  assert.doesNotMatch(sent[0].text, /private/);
+});
+
+test("several crashes at once share one report, and all wait for it", async () => {
+  const stampPath = join(mkdtempSync(join(tmpdir(), "alerts-")), "stamp");
+  let sent = 0;
+  let done = 0;
+  const send = async () => {
+    sent++;
+    await new Promise((r) => setTimeout(r, 30));
+    done++;
+    return true;
+  };
+  const crash = () => reportCrash("Crashed", new Error("x"), { send, stampPath, now: 100 * MIN });
+  crash();
+  await crash();
+  assert.deepEqual([sent, done], [1, 1]);
+});
