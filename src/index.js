@@ -33,6 +33,9 @@ import {
 import { COMMAND_TABLE, createEmbed, dispatchCommand } from "./dispatch.js";
 import { handleSnoozeButton } from "./snooze.js";
 import { startBackgroundJobs } from "./backgroundJobs.js";
+import { installAlerts, reportCrash } from "./alerts.js";
+
+installAlerts();
 
 const client = new Client({
   intents: [
@@ -272,12 +275,12 @@ process.on("unhandledRejection", (reason) => {
   console.error("Unhandled promise rejection:", reason);
 });
 
-process.on("uncaughtException", (err) => {
-  console.error("Uncaught exception:", err);
+process.on("uncaughtException", async (err) => {
+  await reportCrash("The bot crashed and is restarting", err);
   process.exit(1); // docker's restart policy brings us back clean
 });
 
-client.login(process.env.DISCORD_TOKEN).catch((err) => {
-  console.error("Failed to log in to Discord:", err.message);
+client.login(process.env.DISCORD_TOKEN).catch(async (err) => {
+  await reportCrash("The bot can't log in to Discord", err);
   process.exit(1);
 });
