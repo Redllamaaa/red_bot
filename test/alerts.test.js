@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createGrouper, installAlerts, redact, reportCrash } from "../src/alerts.js";
+import { buildMessage, createGrouper, installAlerts, redact, reportCrash } from "../src/alerts.js";
 
 const MIN = 60_000;
 
@@ -88,4 +88,10 @@ test("several crashes at once share one report, and all wait for it", async () =
   crash();
   await crash();
   assert.deepEqual([sent, done], [1, 1]);
+});
+
+test("the title isn't repeated in the message", () => {
+  const body = (title, text) => buildMessage({ title, text }).embeds[0].description;
+  assert.equal(body("failed: x", "failed: x"), undefined);
+  assert.equal(body("10 times in 10 minutes: failed: x", "failed: x\ncause"), "cause");
 });

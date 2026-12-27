@@ -42,25 +42,32 @@ export function createGrouper(now = Date.now) {
   };
 }
 
-async function postAlert({ title, text, ping }) {
+export function buildMessage({ title, text, ping }) {
+  const shown = redact(title).slice(0, 256);
+  // Leave out lines the title already shows.
+  const detail = redact(text).split("\n").filter((line) => !shown.endsWith(line)).join("\n");
+  return {
+    username: "Bot",
+    ...(ping && { content: `<@${OWNER_ID}>` }), // mentions inside embeds don't notify
+    allowed_mentions: ping ? { users: [OWNER_ID] } : { parse: [] },
+    embeds: [
+      {
+        title: shown,
+        description: detail || undefined,
+        color: ping ? 0xdc2626 : 0xf59e0b,
+        timestamp: new Date().toISOString(),
+      },
+    ],
+  };
+}
+
+async function postAlert(alert) {
   const url = process.env.DISCORD_ALERT_WEBHOOK;
   if (!url) return false;
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      username: "Bot",
-      ...(ping && { content: `<@${OWNER_ID}>` }), // mentions inside embeds don't notify
-      allowed_mentions: ping ? { users: [OWNER_ID] } : { parse: [] },
-      embeds: [
-        {
-          title: redact(title).slice(0, 256),
-          description: redact(text),
-          color: ping ? 0xdc2626 : 0xf59e0b,
-          timestamp: new Date().toISOString(),
-        },
-      ],
-    }),
+    body: JSON.stringify(buildMessage(alert)),
     signal: AbortSignal.timeout(5000),
   });
   return res.ok;
