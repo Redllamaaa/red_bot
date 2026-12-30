@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ensureStatusTables, installLogCapture, syncNames, writeHeartbeat } from "../src/botStatus.js";
+import { ensureStatusTables, installLogCapture, startHeartbeat, syncNames, writeHeartbeat } from "../src/botStatus.js";
 
 function fakeDb({ failRuns = false } = {}) {
   const calls = [];
@@ -136,5 +136,24 @@ test("ensureStatusTables adds bot_names.guild_id only when it is missing", async
     };
     await ensureStatusTables(db);
     assert.equal(ran.filter((s) => s.startsWith("ALTER")).length, alters);
+  }
+});
+
+test("only a successful heartbeat pings the healthcheck URL", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  t.mock.method(console, "warn", () => {});
+  const pinged = t.mock.method(globalThis, "fetch", async () => ({}));
+  const before = process.env.HEALTHCHECK_URL;
+  process.env.HEALTHCHECK_URL = "https://example.test/ping";
+  t.after(() => {
+    if (before === undefined) delete process.env.HEALTHCHECK_URL;
+    else process.env.HEALTHCHECK_URL = before;
+  });
+  const client = { guilds: { cache: [] } };
+
+  for (const [failRuns, pings] of [[true, 0], [false, 1]]) {
+    startHeartbeat(client, fakeDb({ failRuns }));
+    await new Promise((r) => setImmediate(r));
+    assert.equal(pinged.mock.callCount(), pings);
   }
 });

@@ -120,6 +120,13 @@ export async function syncNames(client, db = defaultDb) {
   }
 }
 
+// Dead man's switch: only successful beats ping, so healthchecks.io's grace
+// period absorbs one-off D1 errors before alerting.
+function pingHealthcheck() {
+  const url = process.env.HEALTHCHECK_URL;
+  if (url) fetch(url, { signal: AbortSignal.timeout(10_000) }).catch(() => {});
+}
+
 export function startHeartbeat(client, db = defaultDb) {
   const startedAt = new Date().toISOString();
   const version = readVersion();
@@ -134,6 +141,7 @@ export function startHeartbeat(client, db = defaultDb) {
         startedAt,
         version,
       });
+      pingHealthcheck();
     } catch (err) {
       console.warn("Heartbeat failed:", err.message);
     } finally {
