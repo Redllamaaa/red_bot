@@ -14,6 +14,7 @@ import {
   createOnceReminder,
   createRepeatingReminder,
   createCommandReminder,
+  destination,
 } from "./reminderCommands.js";
 import { checkPermission, getUserId } from "./utils/permissions.js";
 import { COLORS } from "./utils/constants.js";
@@ -43,8 +44,8 @@ function createSession(type, interaction) {
   const session = {
     id,
     type,
-    guildId: interaction.guildId,
-    channelId: interaction.channelId,
+    ...destination(interaction),
+    isDm: !interaction.guildId,
     userId: getUserId(interaction),
     locale: interaction.locale,
     data: {},
@@ -217,7 +218,7 @@ function buildDetailsModal(type, sessionId) {
  * always reflects current choices.
  */
 function buildReviewMessage(session) {
-  const { id, type, data } = session;
+  const { id, type, data, isDm } = session;
 
   const lines = [];
   if (type === "once") {
@@ -241,15 +242,18 @@ function buildReviewMessage(session) {
     lines.push(`**Snooze button:** ${data.snooze ? "Yes" : "No"}`);
   }
 
-  const components = [
-    new ActionRowBuilder().addComponents(
-      new RoleSelectMenuBuilder()
-        .setCustomId(`rw:role:${id}`)
-        .setPlaceholder("Optional: role to ping (default: you)")
-        .setMinValues(0)
-        .setMaxValues(1),
-    ),
-  ];
+  const components = [];
+  if (!isDm) {
+    components.push(
+      new ActionRowBuilder().addComponents(
+        new RoleSelectMenuBuilder()
+          .setCustomId(`rw:role:${id}`)
+          .setPlaceholder("Optional: role to ping (default: you)")
+          .setMinValues(0)
+          .setMaxValues(1),
+      ),
+    );
+  }
 
   if (type !== "command") {
     components.push(
@@ -327,7 +331,7 @@ export async function sendReminderTypeMenu(interaction) {
 }
 
 async function startWizardType(interaction, type) {
-  if (type === "repeat" || type === "command") {
+  if (interaction.guildId && (type === "repeat" || type === "command")) {
     const permissionError = checkPermission(
       interaction,
       "MANAGE_REMINDERS",

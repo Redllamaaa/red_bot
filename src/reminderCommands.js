@@ -424,7 +424,7 @@ export async function handleRemindList(interaction) {
 const reminderScope = (guildId) => guildId ?? DM_CHANNEL;
 
 // In a server: that server + the current channel. In a DM: the "dm" scope, delivered by DM.
-const destination = (i) => ({
+export const destination = (i) => ({
   guildId: reminderScope(i.guildId),
   channelId: i.guildId ? i.channelId : DM_CHANNEL,
 });
